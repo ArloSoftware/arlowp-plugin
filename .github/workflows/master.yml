@@ -27,6 +27,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Keep release notes script from the workflow ref
+        shell: bash
+        run: cp .github/scripts/build-release-notes.sh "$RUNNER_TEMP/build-release-notes.sh"
+
       - name: Resolve release tag
         id: release
         env:
@@ -106,7 +110,17 @@ jobs:
             echo "Using the existing GitHub Release draft for $TAG."
           else
             echo "Creating a GitHub Release draft for $TAG."
-            gh release create "$TAG" --draft --title "Version $VERSION" --generate-notes --verify-tag
+
+            notes_file="$RUNNER_TEMP/release-notes.md"
+            bash "$RUNNER_TEMP/build-release-notes.sh" "$VERSION" "$TAG" "$notes_file"
+
+            # Stop the runner interpreting workflow commands (lines starting with "::") in the notes.
+            stop_token=$(openssl rand -hex 16)
+            echo "Release notes:"
+            echo "::stop-commands::$stop_token"
+            cat "$notes_file"
+            echo "::$stop_token::"
+            gh release create "$TAG" --draft --title "Version $VERSION" --notes-file "$notes_file" --verify-tag
           fi
           echo 'publish_after_deploy=true' >> "$GITHUB_OUTPUT"
 
