@@ -3,12 +3,6 @@ name: Validate Release
 on:
   pull_request:
     branches: [master]
-    paths:
-      - arlo-for-wordpress.php
-      - includes/arlo-version-handler.php
-      - readme.txt
-      - CHANGELOG.txt
-      - .github/workflows/validate-release.yml
   workflow_dispatch:
 
 permissions:
