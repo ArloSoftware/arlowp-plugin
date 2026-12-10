@@ -1,0 +1,143 @@
+name: Update WordPress.org Assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview the SVN change without committing it.
+        required: true
+        default: true
+        type: boolean
+      confirm_deletions:
+        description: Only needed when files would be deleted from WordPress.org. Enter the exact number of deletions listed by a previous dry run.
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wordpress-org-production
+  cancel-in-progress: false
+
+jobs:
+  update-assets:
+    runs-on: ubuntu-latest
+    environment: wordpress-org-production
+    env:
+      SVN_REPOSITORY: https://plugins.svn.wordpress.org/arlo-training-and-event-management-system
+      CONFIRM_DELETIONS: ${{ inputs.confirm_deletions }}
+    steps:
+      - name: Require the default branch
+        env:
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$REF" == "refs/heads/$DEFAULT_BRANCH" ]] || { echo "This workflow only runs against $DEFAULT_BRANCH, not $REF." >&2; exit 1; }
+
+      - name: Check out the assets folder
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate .wordpress-org
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/validate-wporg-assets.py .wordpress-org
+
+      - name: Compare with WordPress.org SVN assets
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          svn_dir="$RUNNER_TEMP/svn-assets"
+          assets_dir="$svn_dir/assets"
+          svn_args=(--non-interactive --no-auth-cache)
+
+          # Only the assets directory is checked out; trunk and tags are never touched.
+          svn "${svn_args[@]}" checkout --depth empty "$SVN_REPOSITORY" "$svn_dir"
+          svn "${svn_args[@]}" update --set-depth infinity "$assets_dir"
+
+          mapfile -t deleted < <(rsync -rc --delete --dry-run --itemize-changes --exclude .svn .wordpress-org/ "$assets_dir/" | sed -n 's/^\*deleting   //p' | grep -v '/$' || true)
+          deletions=${#deleted[@]}
+          if (( deletions > 0 )); then
+            echo "Syncing would delete $deletions file(s) from WordPress.org assets:"
+            printf '  %s\n' "${deleted[@]}"
+            [[ "$CONFIRM_DELETIONS" == "$deletions" ]] || {
+              echo "Set confirm_deletions to $deletions to allow these deletions." >&2
+              exit 1
+            }
+            echo "Deletions confirmed."
+          fi
+
+          rsync -rc --delete --exclude .svn .wordpress-org/ "$assets_dir/"
+          svn add --force --no-auto-props --quiet "$assets_dir"
+          while IFS= read -r path; do
+            [[ -n "$path" ]] && svn rm --force --quiet "$path@"
+          done < <(svn status "$assets_dir" | awk '$1 == "!" { print substr($0, 9) }')
+
+          # Without an explicit MIME type, some images are served as application/octet-stream and download instead of displaying.
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              *.png) mime=image/png ;;
+              *.jpg) mime=image/jpeg ;;
+              *.gif) mime=image/gif ;;
+              *.svg) mime=image/svg+xml ;;
+            esac
+            svn propset --quiet svn:mime-type "$mime" "$file@"
+          done < <(find "$assets_dir" -name .svn -prune -o -type f \( -name '*.png' -o -name '*.jpg' -o -name '*.gif' -o -name '*.svg' \) -print0)
+
+          status=$(svn status "$assets_dir")
+          if [[ -z "$status" ]]; then
+            echo 'WordPress.org assets already match .wordpress-org. No changes to commit.'
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo 'SVN status:'
+          printf '%s\n' "$status" | sed 's/^/  /'
+
+          counts=$(printf '%s\n' "$status" | awk '
+            { a = substr($0, 1, 1); b = substr($0, 2, 1) }
+            a == "A" { added++ }
+            a == "D" { removed++ }
+            a == "M" || (a == " " && b == "M") { modified++ }
+            a !~ /^[ADM]$/ && !(a == " " && b == "M") { other++ }
+            END { printf "%d %d %d %d", added, modified, removed, other }')
+          read -r added modified removed other <<< "$counts"
+          echo "Summary: $added added, $modified modified, $removed deleted."
+          (( other == 0 )) || { echo 'Unexpected SVN status entries; refusing to continue.' >&2; exit 1; }
+          echo 'changed=true' >> "$GITHUB_OUTPUT"
+
+      - name: Dry run complete
+        if: ${{ steps.sync.outputs.changed == 'true' && inputs.dry_run }}
+        shell: bash
+        run: echo 'Dry run completed; no SVN changes were committed.'
+
+      - name: Commit assets to WordPress.org SVN
+        if: ${{ steps.sync.outputs.changed == 'true' && !inputs.dry_run }}
+        env:
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          assets_dir="$RUNNER_TEMP/svn-assets/assets"
+
+          echo 'Committing assets to live WordPress.org SVN.'
+          svn --non-interactive --no-auth-cache --username "$SVN_USERNAME" --password "$SVN_PASSWORD" commit "$assets_dir" -m 'Update directory assets from GitHub'
+
+          remaining=$(svn status "$assets_dir")
+          [[ -z "$remaining" ]] || { echo 'SVN reports uncommitted changes after the commit:' >&2; printf '%s\n' "$remaining" >&2; exit 1; }
+
+          sample=$(find "$assets_dir" -name .svn -prune -o -type f -name '*.png' -print | sort | head -n 1)
+          if [[ -n "$sample" ]]; then
+            mime=$(svn propget svn:mime-type "$sample@")
+            [[ "$mime" == 'image/png' ]] || { echo "Unexpected svn:mime-type '$mime' on committed file ${sample#"$assets_dir"/}." >&2; exit 1; }
+            echo "Verified svn:mime-type on ${sample#"$assets_dir"/}: $mime"
+          fi
+          echo 'WordPress.org assets are updated. The plugin page may take a few minutes to refresh because images are cached by a CDN.'
