@@ -513,6 +513,25 @@ class SettingsSanitizer {
 	}
 
 	/**
+	 * Resolve a checkbox that the settings form posts as '1' when it is ticked and does not post at all when it is not.
+	 *
+	 * A plain write passes the stored settings back through the sanitiser, so a '0' that an administrator chose arrives as a
+	 * submitted value. It stays off; isset() alone would read it as a ticked box. Any other submitted value is ticked, as it
+	 * always was, and a key that is not submitted is off.
+	 *
+	 * @param array  $input Submitted settings.
+	 * @param string $key   Name of the checkbox setting.
+	 * @return string '1' or '0'.
+	 */
+	public static function resolve_checkbox( array $input, string $key ): string {
+		if ( ! isset( $input[ $key ] ) ) {
+			return '0';
+		}
+
+		return is_scalar( $input[ $key ] ) && '0' === (string) $input[ $key ] ? '0' : '1';
+	}
+
+	/**
 	 * Resolve a submitted on/off choice: the only values a toggle accepts are 1, 0 and the empty string.
 	 *
 	 * It checks the string exactly as submitted, so a value that only becomes valid after trimming or cleaning is rejected.

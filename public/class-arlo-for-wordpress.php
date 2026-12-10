@@ -6,6 +6,7 @@ use ArloTraining\Provisioning\SchemaManager;
 use ArloTraining\Logger;
 use ArloTraining\VersionHandler;
 use ArloTraining\Scheduler;
+use ArloTraining\PluginMaintenance;
 use ArloTraining\Importer\Importer;
 use ArloTraining\Importer\ImportingParts;
 use ArloTraining\Importer\ImportRequest;
@@ -171,6 +172,11 @@ class Arlo_For_Wordpress {
 	 */
 	const DEFAULT_PLATFORM = 'websitetestdata';
 
+	// Checkbox settings that are on until an administrator turns them off.
+	const HEALTHCHECKS_SETTING        = 'import_connection_healthchecks_enabled';
+	const SYNC_SETTING                = 'user_import_enabled';
+	const SYNC_SETTINGS_ON_BY_DEFAULT = array( self::HEALTHCHECKS_SETTING, self::SYNC_SETTING );
+
 	// Absent until an administrator decides; '1' shows the public credit.
 	const POWERED_BY_SETTING = 'show_powered_by';
 
@@ -273,6 +279,7 @@ class Arlo_For_Wordpress {
 	const REQUEST_SCOPED_SERVICE_KEYS = array(
 		'scheduler',
 		'importer',
+		'maintenance',
 		'importing_parts',
 		'get_environment',
 		'message_handler',
@@ -281,6 +288,7 @@ class Arlo_For_Wordpress {
 		'timezone_manager',
 		'schema_manager',
 		'version_handler',
+		'network_environment',
 	);
 
 	/**
@@ -707,6 +715,8 @@ class Arlo_For_Wordpress {
 
 		add_action( 'wp_ajax_arlo_get_task_info', array( $this, 'arlo_get_task_info_callback' ) );
 
+		add_action( 'wp_ajax_arlo_test_self_request', array( $this, 'test_self_request_callback' ) );
+
 		add_action( 'wp_ajax_arlo_terminate_task', array( $this, 'arlo_terminate_task_callback' ) );
 
 		add_action( 'wp_ajax_arlo_get_last_import_log', array( $this, 'arlo_get_last_import_log_callback' ) );
@@ -787,17 +797,30 @@ class Arlo_For_Wordpress {
 	 * @return    void Always terminates the request via `wp_die()`; never returns to the caller.
 	 */
 	public function handle_scheduler_loopback_request() {
+		// The administrator's self-request test authenticates with its own single-use token, not a nonce, so it carries no cookies. It is answered here and goes no further: it must neither run the scheduler nor clear a pending kick.
+		if ( isset( $_POST[ \ArloTraining\SchedulerSelfProbe::POST_FIELD ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Authenticated by a random single-use token compared in constant time, not by a nonce.
+			\ArloTraining\SchedulerSelfProbe::respond( $_POST[ \ArloTraining\SchedulerSelfProbe::POST_FIELD ] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- respond() accepts only a stored 32-character hex token and compares it unmodified.
+		}
+
 		// check_ajax_referer() string-casts the nonce it reads, so refuse a non-string value in the field it would read before it gets there.
 		foreach ( array( 'nonce', '_ajax_nonce', '_wpnonce' ) as $nonce_field ) {
 			if ( isset( $_REQUEST[ $nonce_field ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Shape check only; check_ajax_referer() verifies the nonce straight after.
 				if ( ! is_string( $_REQUEST[ $nonce_field ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Shape check only; check_ajax_referer() verifies the nonce straight after.
+					\ArloTraining\SchedulerKickMonitor::record_rejected();
 					wp_die( -1, 403 );
 				}
 				break;
 			}
 		}
 
-		check_ajax_referer( 'arlo_import', 'nonce' );
+		// Not allowed to die here: a rejection must first be noted against a pending kick, then refused exactly as core would.
+		if ( ! check_ajax_referer( 'arlo_import', 'nonce', false ) ) {
+			\ArloTraining\SchedulerKickMonitor::record_rejected();
+			wp_die( -1, 403 );
+		}
+
+		// Reaching this point proves the scheduler's request got back to this site.
+		\ArloTraining\SchedulerKickMonitor::record_received();
 
 		// Guard only the compatibility sleep; run_scheduler_queue() still handles recovery cleanup.
 		$sleep_seconds = $this->get_pacing_sleep_seconds();
@@ -1286,6 +1309,13 @@ class Arlo_For_Wordpress {
 				$settings['post_types'] = self::$post_types;
 			}
 
+			// A missing key reads as on, but a plain settings write turns it off, so store the default.
+			foreach ( self::SYNC_SETTINGS_ON_BY_DEFAULT as $key ) {
+				if ( ! array_key_exists( $key, $settings ) ) {
+					$settings[ $key ] = '1';
+				}
+			}
+
 			$settings['log_retention_max_rows']                   = Logger::normalize_retention_max_rows( $settings['log_retention_max_rows'] ?? null );
 			$settings[ Logger::DIAGNOSTIC_VERBOSITY_SETTING_KEY ] = Logger::normalize_diagnostic_level( $settings[ Logger::DIAGNOSTIC_VERBOSITY_SETTING_KEY ] ?? null );
 
@@ -1300,6 +1330,10 @@ class Arlo_For_Wordpress {
 				'log_retention_max_rows'                 => Logger::LOG_RETENTION_DEFAULT_MAX_ROWS,
 				Logger::DIAGNOSTIC_VERBOSITY_SETTING_KEY => Logger::DIAGNOSTIC_VERBOSITY_OFF,
 			);
+
+			foreach ( self::SYNC_SETTINGS_ON_BY_DEFAULT as $key ) {
+				$default_settings[ $key ] = '1';
+			}
 
 			foreach ( self::get_templates() as $id => $template ) {
 				$default_settings['templates'][ $id ] = array(
@@ -1331,6 +1365,7 @@ class Arlo_For_Wordpress {
 		wp_clear_scheduled_hook( 'arlo_scheduler', \ArloTraining\Scheduler::LOCK_BUSY_RETRY_CRON_ARGS );
 		wp_clear_scheduled_hook( 'arlo_set_import' );
 		wp_clear_scheduled_hook( 'arlo_import' );
+		wp_clear_scheduled_hook( 'arlo_kinsta_cache_purge_due' );
 
 		$this->delete_running_tasks();
 	}
@@ -1734,6 +1769,24 @@ class Arlo_For_Wordpress {
 		}
 	}
 
+	/**
+	 * Returns the service that reports where this site's web server sits on the network.
+	 *
+	 * @return \ArloTraining\NetworkEnvironment
+	 */
+	public function get_network_environment(): \ArloTraining\NetworkEnvironment {
+		$network = $this->__get( 'network_environment' );
+		if ( $network instanceof \ArloTraining\NetworkEnvironment ) {
+			return $network;
+		}
+
+		$network = new \ArloTraining\NetworkEnvironment();
+
+		$this->__set( 'network_environment', $network );
+
+		return $network;
+	}
+
 	public function get_scheduler() {
 		$scheduler = $this->__get( 'scheduler' );
 		if ( $scheduler ) {
@@ -1745,6 +1798,42 @@ class Arlo_For_Wordpress {
 		$this->__set( 'scheduler', $scheduler );
 
 		return $scheduler;
+	}
+
+	/**
+	 * Returns the housekeeping coordinator for the log and the scheduler and import bookkeeping tables.
+	 *
+	 * @return PluginMaintenance
+	 */
+	public function get_maintenance(): PluginMaintenance {
+		$maintenance = $this->__get( 'maintenance' );
+		if ( $maintenance instanceof PluginMaintenance ) {
+			return $maintenance;
+		}
+
+		$maintenance = PluginMaintenance::create( $this->get_scheduler(), $this->get_importer() );
+
+		$this->__set( 'maintenance', $maintenance );
+
+		return $maintenance;
+	}
+
+	/**
+	 * Runs plugin housekeeping without ever affecting the caller.
+	 *
+	 * Call it after the lifecycle event has finished its own work. A slow or failing pass is left for
+	 * the next event and can never change an import's outcome.
+	 *
+	 * @param bool $include_tables False to run only the log step.
+	 * @return void
+	 */
+	public function run_maintenance( bool $include_tables = true ): void {
+		try {
+			$this->get_maintenance()->run( null, $include_tables );
+		} catch ( \Throwable $e ) {
+			// Housekeeping is best effort: whatever failed is left for the next lifecycle event.
+			unset( $e );
+		}
 	}
 
 	public function get_theme_manager() {
@@ -1947,8 +2036,8 @@ class Arlo_For_Wordpress {
 			if ( $should_enqueue_import ) {
 				$scheduler->set_task_unique( 'import' );
 			} else {
-				// Scheduled demand reached the importer gate but did not start work; keep log maintenance moving during chronic backoff/disable periods.
-				Logger::execute_log_maintenance();
+				// Scheduled demand reached the importer gate but did not start work; keep maintenance moving during chronic backoff/disable periods.
+				$this->run_maintenance();
 			}
 		}
 
@@ -2014,6 +2103,10 @@ class Arlo_For_Wordpress {
 	 */
 	public function run_scheduler_queue( $source = 'cron-event' ) {
 		Logger::log_diagnostic( Logger::DIAGNOSTIC_VERBOSITY_TRACE, 'Scheduler request started [source=' . $source . ']' );
+		// A kick that reached this site clears its own marker, so only a wake from elsewhere can find one that did not.
+		if ( 'self-kick' !== $source ) {
+			\ArloTraining\SchedulerKickMonitor::report_if_lost( $this->get_scheduler(), $this->get_network_environment() );
+		}
 		try {
 			$this->fail_stalled_or_overlong_import_tasks();
 			$this->run_next_scheduler_task( $source );
@@ -2251,8 +2344,8 @@ class Arlo_For_Wordpress {
 			// Status 4 is the terminal/completed queue state; the status text records the skip.
 			if ( $task_id > 0 ) {
 				if ( $this->get_scheduler()->update_task_if_active( $task_id, 4, 'Import task skipped: import is currently disabled' ) ) {
-					// Run after the terminal skip so disabled imports do not starve log maintenance.
-					Logger::execute_log_maintenance();
+					// Run after the terminal skip so disabled imports do not starve maintenance.
+					$this->run_maintenance();
 				}
 			}
 			return true;
@@ -2647,7 +2740,11 @@ class Arlo_For_Wordpress {
 		$task_id = intval( $task_id_string );
 		if ( $task_id > 0 ) {
 			// Terminate the selected import and drain later active import rows.
-			$this->get_scheduler()->terminate_active_import_tasks_from( $task_id );
+			$terminated_rows = $this->get_scheduler()->terminate_active_import_tasks_from( $task_id );
+			if ( is_int( $terminated_rows ) && $terminated_rows > 0 ) {
+				// Once per request, and only when the update ended at least one task.
+				$this->run_maintenance();
+			}
 
 			echo esc_html( sprintf( "%d", $task_id ) );
 		}
@@ -2655,6 +2752,26 @@ class Arlo_For_Wordpress {
 		wp_die();
 	}
 
+
+	/**
+	 * Runs the administrator's test of whether the site can reach itself and returns the result.
+	 *
+	 * Requires its own nonce and `manage_options`. Tests are spaced apart by a short throttle.
+	 *
+	 * @return void Always ends the request with a JSON response.
+	 */
+	public function test_self_request_callback() {
+		$nonce = \ArloTraining\Utilities::filter_string_polyfill( INPUT_POST, 'nonce' );
+		if ( empty( $nonce ) || ! wp_verify_nonce( $nonce, 'arlo_self_request_test' ) || ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'code' => 'forbidden' ), 403 );
+		}
+
+		if ( ! \ArloTraining\SchedulerSelfProbe::claim_throttle() ) {
+			wp_send_json_error( array( 'code' => 'too_soon' ), 429 );
+		}
+
+		wp_send_json_success( \ArloTraining\SchedulerSelfProbe::run( $this->get_scheduler(), $this->get_network_environment() ) );
+	}
 
 	public function arlo_get_task_info_callback() {
 		$task_id_string = \ArloTraining\Utilities::filter_string_polyfill( INPUT_POST, 'taskID' );
@@ -2667,6 +2784,8 @@ class Arlo_For_Wordpress {
 		}
 		$task_id = intval( $task_id_string );
 		if ( $task_id > 0 ) {
+			// The admin watching an import is the quickest place to notice a scheduler request that never arrived.
+			\ArloTraining\SchedulerKickMonitor::report_if_lost( $this->get_scheduler(), $this->get_network_environment() );
 			$task = $this->get_scheduler()->get_tasks( null, null, $task_id );
 
 			wp_send_json( $task );
@@ -3697,8 +3816,8 @@ class Arlo_For_Wordpress {
 		}
 
 		if ( $task_marked_terminal ) {
-			// Run once after the sweep wins at least one terminal update; maintenance is best-effort.
-			Logger::execute_log_maintenance();
+			// Run once after the sweep wins at least one terminal update, and after the swept import's entry has been read; maintenance is best-effort.
+			$this->run_maintenance();
 		}
 	}
 

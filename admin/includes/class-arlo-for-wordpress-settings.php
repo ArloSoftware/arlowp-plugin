@@ -168,11 +168,11 @@ class Arlo_For_Wordpress_Settings {
 		if ( ! empty( $input['import_callback_host'] ) ) {
 			$input['import_callback_host'] = SettingsSanitizer::sanitize_callback_host( $input['import_callback_host'] );
 		}
-		$input['import_connection_healthchecks_enabled'] = isset( $input['import_connection_healthchecks_enabled'] ) ? '1' : '0';
+		$input['import_connection_healthchecks_enabled'] = SettingsSanitizer::resolve_checkbox( $input, 'import_connection_healthchecks_enabled' );
 		$input                        = Arlo_For_Wordpress::normalize_importer_mode_setting( $input, self::get_existing_settings_array() );
 		$input                        = SettingsSanitizer::sanitize_log_diagnostic_level( $input );
 		$input                        = SettingsSanitizer::sanitize_log_retention_max_rows( $input );
-		$input['user_import_enabled'] = isset( $input['user_import_enabled'] ) ? '1' : '0';
+		$input['user_import_enabled'] = SettingsSanitizer::resolve_checkbox( $input, 'user_import_enabled' );
 
 		// Sanitize deployment_mode.
 		$allowed_modes  = [ Arlo_For_Wordpress::DEPLOYMENT_MODE_PRODUCTION, Arlo_For_Wordpress::DEPLOYMENT_MODE_NON_PRODUCTION ];
@@ -2563,6 +2563,22 @@ class Arlo_For_Wordpress_Settings {
 
 		echo '</table>';
 		$this->render_timezone_checks( SystemRequirements::get_timezone_checks() );
+		$this->render_self_request_check();
+	}
+
+	/**
+	 * Displays the button that tests whether the site can reach itself, and the area its result is shown in.
+	 *
+	 * The script that runs the test is `scheduler-self-request.js`. The button is not a submit button: this section
+	 * sits inside the settings form.
+	 *
+	 * @return void
+	 */
+	private function render_self_request_check() {
+		echo '<h3>' . esc_html__( 'Scheduler self-request', 'arlo-training-and-event-management-system' ) . '</h3>';
+		echo '<p>' . esc_html__( 'Import steps are started by a request the site sends to its own address. If that request cannot reach the site, imports are slow or stall.', 'arlo-training-and-event-management-system' ) . '</p>';
+		echo '<p><button type="button" class="button" id="arlo-self-request-test">' . esc_html__( 'Test self-request', 'arlo-training-and-event-management-system' ) . '</button></p>';
+		echo '<div id="arlo-self-request-result" role="status" aria-live="polite"></div>';
 	}
 
 	/**

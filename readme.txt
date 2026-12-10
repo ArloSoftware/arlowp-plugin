@@ -2,8 +2,8 @@
 Contributors: arlosoftware
 Tags: event registration, event management, events, courses, course management
 Requires at least: 7.0
-Tested up to: 7.1
-Stable tag: 5.2.2
+Tested up to: 7.2
+Stable tag: 5.3.0
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -43,29 +43,28 @@ Less admin. More training. Happier learners.
 Arlo also connects with tools such as Zoom, Moodle, Salesforce, Xero, and Mailchimp. These features are part of your Arlo account, not of this plugin.
 
 = Requirements =
+
 * Arlo account - The plugin shows data from your Arlo platform. [Sign up for a free Arlo trial](https://www.arlo.co/register?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing) if you do not have one.
-* WordPress minimum version - Minimum required version of WordPress is 7.0 but WordPress should be kept up to date with the latest version.
-* PHP Version - Minimum PHP version is 7.4.
-* Shared Server Hosting - Slow shared server hosting can cause issues with the data import. If you have shared server hosting please ensure you [set up a Cron Job](https://developer.arlo.co/doc/wordpress/import#import-cron-job?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing).
-* Cache plugins - The Arlo WordPress plugin is compatible with caching plugins. After making changes to Arlo settings or after a data import, clear or reset your cache to ensure visitors see the latest content.
-* IP Blocker plugins - Plugins blocking some IP can interfere with the sync system. Please allow [Arlo prod servers IPs](https://support.arlo.co/hc/en-gb/articles/211911583?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing).
-* [Google Maps API key](https://developer.arlo.co/doc/wordpress/settings#general-settings?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing) is required for the maps on the venue profile pages (You need to enable the [Maps Embed API](https://developers.google.com/maps/documentation/embed/get-api-key) for the project. If you use `type="static"` in the venue map shortcode, also enable the [Maps Static API](https://developers.google.com/maps/documentation/maps-static/get-api-key)).
+* WordPress 7.0 or later - Keep WordPress up to date.
+* PHP 7.4 or later
+* PHP memory - 64 MB is the minimum. 128 to 256 MB is recommended, depending on how many events your platform has. If imports fail on a low-memory host, ask your host to raise the limit.
+* Shared server hosting - Slow shared hosting can cause issues with the data import. If you use shared hosting, please [set up a cron job](https://developer.arlo.co/doc/wordpress/import?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#import-cron-job).
+* Cache plugins - The Arlo WordPress plugin is compatible with caching plugins. See the FAQ below for how the cache is cleared after an import.
+* IP blocker plugins - Plugins that block some IP addresses can interfere with the sync system. Please allow [Arlo prod servers IPs](https://support.arlo.co/hc/en-gb/articles/211911583?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing).
+* [Google Maps API key](https://developer.arlo.co/doc/wordpress/settings?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#general-settings) is required for the maps on the venue profile pages. You need to enable the [Maps Embed API](https://developers.google.com/maps/documentation/embed/get-api-key) for the project. If you use `type="static"` in the venue map shortcode, also enable the [Maps Static API](https://developers.google.com/maps/documentation/maps-static/get-api-key).
 
 = Support & Documentation =
+
 * [Arlo online help centre](https://support.arlo.co/hc/en-gb/categories/201429706-Website-Integration?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
 * [Arlo for WordPress developer documentation](https://developer.arlo.co/doc/wordpress/index?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
 * [Arlo for WordPress frequently asked questions (FAQ)](https://support.arlo.co/hc/en-gb/articles/211908963?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
 * [Manage themes](https://support.arlo.co/hc/en-gb/articles/115001714006?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
 
 = For web designers and developers =
+
 Use shortcodes, editable templates and widgets to control exactly how Arlo data appears on your site.
 
-**Pages and site structure**
-
-* Catalogue, event search, schedule, upcoming events, online activities, venue list, and presenter list pages are created as drafts when you activate the plugin. Publish them to make them live.
-* The next sync creates published detail pages for your published course templates, presenters, and venues. Scheduled events appear within their course template's page.
-
-**Shortcodes** - Access a range of shortcodes to display data in your WordPress site. You can also add additional attributes to do nifty things with very little effort.
+**Shortcodes** - Use shortcodes to display Arlo data on your WordPress site. Each one accepts attributes that control how it is displayed.
 
 * [Upcoming events](https://developer.arlo.co/doc/wordpress/shortcodes/templateshortcodes/upcomingeventrelated?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
 * [Event](https://developer.arlo.co/doc/wordpress/shortcodes/templateshortcodes/eventrelated?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
@@ -76,46 +75,46 @@ Use shortcodes, editable templates and widgets to control exactly how Arlo data 
 
 **Templates** - The plugin comes preloaded with the following templates which can all be edited.
 
-* [Event page](https://developer.arlo.co/doc/wordpress/templates#event-template?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
-* [Catalogue](https://developer.arlo.co/doc/wordpress/templates#events-list-template?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
-* [Schedule](https://developer.arlo.co/doc/wordpress/templates#schedule-template?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
-* [Upcoming events](https://developer.arlo.co/doc/wordpress/templates#upcoming-events-template?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
-* [Venue list](https://developer.arlo.co/doc/wordpress/templates#venue-list-template?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
-* [Venue information page](https://developer.arlo.co/doc/wordpress/templates#venue-template?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
-* [Presenter list](https://developer.arlo.co/doc/wordpress/templates#presenter-list-template?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
-* [Presenter profile pages](https://developer.arlo.co/doc/wordpress/templates#presenter-template?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
+* [Event page](https://developer.arlo.co/doc/wordpress/templates?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#event-template)
+* [Catalogue](https://developer.arlo.co/doc/wordpress/templates?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#events-list-template)
+* [Schedule](https://developer.arlo.co/doc/wordpress/templates?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#schedule-template)
+* [Upcoming events](https://developer.arlo.co/doc/wordpress/templates?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#upcoming-events-template)
+* [Venue list](https://developer.arlo.co/doc/wordpress/templates?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#venue-list-template)
+* [Venue information page](https://developer.arlo.co/doc/wordpress/templates?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#venue-template)
+* [Presenter list](https://developer.arlo.co/doc/wordpress/templates?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#presenter-list-template)
+* [Presenter profile pages](https://developer.arlo.co/doc/wordpress/templates?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#presenter-template)
 
-**Widgets** - The following widgets can be added to any page in your site. 
+**Widgets** - The following widgets can be added to any page in your site.
 
-* [Arlo upcoming events](https://developer.arlo.co/doc/wordpress/widgets#widget-upcoming-events?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
-* [Arlo categories](https://developer.arlo.co/doc/wordpress/widgets#widget-categories?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing) 
-* [Arlo event search](https://developer.arlo.co/doc/wordpress/widgets#widget-search?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
+* [Arlo upcoming events](https://developer.arlo.co/doc/wordpress/widgets?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#widget-upcoming-events)
+* [Arlo categories](https://developer.arlo.co/doc/wordpress/widgets?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#widget-categories)
+* [Arlo event search](https://developer.arlo.co/doc/wordpress/widgets?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing#widget-search)
 * Arlo region selector (for Arlo platforms that use regions)
 
 = Get started today! =
-Sign-up for a [free Arlo trial](https://www.arlo.co/register?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing) and then install the Arlo Training Management Software plugin now!
+
+Sign up for a [free Arlo trial](https://www.arlo.co/register?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing) and then install the Arlo Training Management Software plugin now!
 
 == External services ==
 
 This plugin connects to the following external services. Each entry explains when the service is contacted and what is sent.
 
-= Arlo platform (`{platform}.arlo.co`, `*.arloapi.net`) =
+= Arlo platform ({platform}.arlo.co, *.arloapi.net) =
+
 Arlo is the training management service this plugin is an interface to. The plugin imports your published courses, events, presenters and venues from your Arlo platform into your site. An Arlo account is needed to show your own data.
 
 Nothing is sent when the plugin is installed or activated on a new install. Connections start only after you enter your platform name in *Arlo > Settings* and save, or click *Test with demo data* to use Arlo's demo platform (`websitetestdata.arlo.co`). If settings from a previous installation are kept, syncing resumes with the platform saved there.
 
 * Sync: when an import runs, your server sends your site URL, the WordPress version and the plugin version (in the request User-Agent), and a request describing the data to return, with a callback URL and one-time token so the platform can return it. Imported data may be downloaded from `*.arloapi.net` hosts that your platform supplies.
 * Platform name check: when you save a new platform name, your server makes a short request to that platform to confirm it exists. The request carries WordPress's standard User-Agent, which includes the WordPress version and your site URL.
-* Images: event and presenter images are loaded by each visitor's browser from the image URLs in your Arlo content, which are usually hosted by Arlo. Because that content is authored in your Arlo account, it can also include images from other sites if you add them. The demonstration data used by *Test with demo data* includes example images hosted by Arlo, and is only used if you choose that option. Loading an image discloses the visitor's IP address and browser details to the host serving it.
-* Links: registration and event links go to your Arlo platform only when a visitor follows them.
-* Presenter social links: when your Arlo data includes a presenter's Facebook, LinkedIn or Twitter ID, the presenter shortcodes can link to that profile on `facebook.com`, `www.linkedin.com` or `twitter.com`. The links load nothing, and nothing is sent to those sites until a visitor follows one.
-* Private event links: private events are not imported, so your site has no page for them. When a visitor follows an Arlo link for a private event to your site, the plugin redirects them (HTTP 301) to that event on your Arlo platform (`{platform}.arlo.co`). This happens only when the visitor requests that address. The plugin includes the event ID and the link's `e` or `t` value in the redirect address, without appending other visitor data. Following the redirect discloses the visitor's IP address and browser details to Arlo.
-* Admin links: links in the WordPress admin open another site only when you click them, and they open in a new tab. Most go to Arlo. They are the *Edit* links, and the buttons and links to create or manage records in Arlo, on the *Events*, *Online Activities*, *Templates*, *Sessions*, *Presenters* and *Venues* screens, which open your Arlo management console (`{platform}.arlo.co`), and links to Arlo support (`support.arlo.co`) and developer documentation (`developer.arlo.co`). Nothing is sent to Arlo until you click. The *Presenters* screen also links to a presenter's Twitter, Facebook and LinkedIn profiles when your Arlo data includes them, and nothing is sent to those sites until you click. While the plugin is connected to the demo platform, an admin notice also links to Arlo's trial sign-up (`www.arlo.co/register`), `www.arlo.co` and the developer documentation (`developer.arlo.co`), and nothing is sent until you click. A console link carries the ID of the record in its address. The console links are not shown while the plugin is connected to the demo platform (*Test with demo data*), because demo data has no management console to open.
-* Credit link (off by default): the *Powered by Arlo* credit is hidden unless an administrator opts in, from the one-time notice on the Arlo settings screen or under *Arlo > Settings > Misc*. When it is on, it appears on Arlo pages and widgets whose templates contain the `[arlo_powered_by]` shortcode, as a small logo linking to `www.arlo.co` that opens in a new tab. The logo is a file bundled with the plugin, so nothing is loaded from Arlo, and nothing is sent to Arlo until a visitor follows the link.
+* Images: event and presenter images are loaded by each visitor's browser from the image URLs in your Arlo content, which are usually hosted by Arlo. Because that content is authored in your Arlo account, it can also include images from other sites if you add them. The demonstration data used by *Test with demo data* includes example images hosted by Arlo. Loading an image discloses the visitor's IP address and browser details to the host serving it.
+* Private event links: private events are not imported. When a visitor opens an Arlo link for a private event on your site, the plugin redirects them (HTTP 301) to that event on your Arlo platform, with the event ID and the link's `e` or `t` value in the address. Following the redirect discloses the visitor's IP address and browser details to Arlo.
+* Links: registration and event links, and links in the admin to your Arlo console, Arlo support and the developer documentation, go to Arlo only when you or a visitor follows them.
 
 [Terms](https://www.arlo.co/legal/master-subscription-agreement) | [Privacy policy](https://www.arlo.co/legal/privacy-policy)
 
-= Google Maps (`www.google.com/maps/embed`, `maps.googleapis.com`) =
+= Google Maps (www.google.com/maps/embed, maps.googleapis.com) =
+
 Used to show venue maps. Only enabled once you enter your own Google Maps API key in *Arlo > Settings*; without a key, no requests are made to Google.
 
 * Embedded map (the default): when a venue map is displayed, your visitor's browser loads an embedded map from `www.google.com/maps/embed`. The request includes your API key and the venue's address. It uses the Maps Embed API.
@@ -127,6 +126,7 @@ Used to show venue maps. Only enabled once you enter your own Google Maps API ke
 == Privacy ==
 
 = Cookies =
+
 **Visitors (`arlo-region`)**
 
 If your Arlo platform uses regions and they are configured in the plugin, it sets one first-party cookie, `arlo-region`, in the visitor's browser. Sites without regions do not set it. It stores only the region code the visitor is viewing, or the default region for a visitor who has not chosen one, and is used by your site to show events for that region. It is set when a visitor views your site and when the visitor changes region with the region selector, and it lasts up to 30 days by default. The plugin does not send it to Arlo or any other service.
@@ -136,104 +136,90 @@ If your Arlo platform uses regions and they are configured in the plugin, it set
 When an administrator uses *Arlo > Settings*, the plugin sets one first-party cookie, `arlo-current-tab`, in that administrator's browser to remember which settings tab was open. It stores only the tab names, lasts 7 days, and is not set for visitors. The plugin does not send it to Arlo or any other service.
 
 = Your own privacy notices =
+
 This section describes what the plugin does so you can reflect it in your own privacy notice. Site owners are responsible for their own privacy notices and any consent requirements that apply to them.
 
 == Third-party code and credits ==
 
-This plugin is licensed GPLv2 or later. It bundles the third-party components listed below under the MIT, CC BY 4.0 (icons) and SIL OFL 1.1 (fonts) licences. Copyright lines, licence texts and per-file details are in THIRD-PARTY-NOTICES.txt in the plugin folder.
+This plugin is licensed GPLv2 or later. It bundles third-party CSS, JavaScript, icons and fonts under the MIT, CC BY 4.0 and SIL OFL 1.1 licences. THIRD-PARTY-NOTICES.txt in the plugin folder lists each component with its version, licence, upstream source, the reason for any older version that is kept on purpose, and the licence texts.
 
-The Arlo source code for this plugin is developed in the open at https://github.com/ArloSoftware/arlowp-plugin. The third-party libraries below are bundled as published by their authors (Arlo's changes to the Bootstrap 3 CSS are described in THIRD-PARTY-NOTICES.txt, which also says that `slick.min.css` is a minified copy of slick's `slick.css`), including their minified (`*.min.js`, `*.min.css`) files. This plugin has no build step for them, and the non-minified source of each one is available at the upstream address given.
-
-* Bootstrap 3 CSS, namespaced and modified (based on 3.3.x) - MIT - https://github.com/twbs/bootstrap/tree/v3.3.4 - `themes/starter*/css/bootstrap.css`, `public/assets/css/libs/bootstrap-modals.css`
-* normalize.css - MIT - https://github.com/necolas/normalize.css - `themes/*/css/style.css`, `themes/theme.z/scss/_normalize.scss` (8.0.1)
-* slick 1.7.1 - MIT - https://github.com/kenwheeler/slick/tree/1.7.1 - `public/custom-assets/slick-1.7.1/`
-* tingle 0.12.0 - MIT - https://github.com/robinparisi/tingle/tree/v0.12.0 - `public/custom-assets/tingle/`
-* darktooltip 0.1.8 - MIT - https://github.com/rubentd/darktooltip/tree/v0.1.8 - `public/assets/js/libs/jquery.darktooltip.min.js`, `public/assets/css/libs/darktooltip.min.css`
-* js-cookie 3.0.8 - MIT - https://github.com/js-cookie/js-cookie/tree/v3.0.8 - `public/assets/js/libs/js.cookie.js`
-* Font Awesome 4.7.0 - fonts SIL OFL 1.1, CSS MIT - https://fontawesome.com/v4/license/ - `public/custom-assets/font-awesome-4.7.0/`, the glyph subsets in `public/custom-assets/arlo-icon-compat/`, and the Arlo icon stylesheets that use these glyphs (`admin/assets/css/arlo-icons.css`, `themes/*/css/arlo-icons.css`, `themes/*/css/fonts.css`, `themes/be.software.designers/css/arlo-web-controls.css`)
-* Font Awesome Free 7.3.1 - icons CC BY 4.0, fonts SIL OFL 1.1, code MIT - https://github.com/FortAwesome/Font-Awesome/tree/7.3.1 - `themes/theme.z/`
-* Swiper 14.4.0 - MIT - https://github.com/nolimits4web/swiper/tree/v14.4.0 - `themes/theme.z/`
-* Poppins - SIL OFL 1.1 - https://github.com/itfoundry/Poppins - `themes/theme.z/fonts/`
-
-**Versions kept on purpose.** Some bundled libraries are older than the latest upstream release: the Bootstrap 3 CSS (Bootstrap 3 is end of life; the stylesheets are modified copies of 3.3.x), slick 1.7.1, tingle 0.12.0, darktooltip 0.1.8 and Font Awesome 4.7.0 (the final Font Awesome 4 release). They stay at these versions because the plugin, its bundled themes and existing deployments are built on them, and a newer release would change how they look or behave. For Bootstrap, slick and Font Awesome, the upstream projects document breaking changes in their newer releases. For tingle and darktooltip, the newer releases change the modal and tooltip markup and behaviour. Only the Bootstrap 3 stylesheets are bundled, not its JavaScript. The security advisories published for Bootstrap 3 concern its JavaScript plugins (for example collapse, tooltip and popover), so they do not apply to the stylesheets. No published security advisory was found for slick, tingle, darktooltip or Font Awesome 4.7.0 (OSV, GitHub Advisory Database and NVD, checked 15 November 2026). THIRD-PARTY-NOTICES.txt gives the reason for each library.
+The Arlo source code for this plugin is developed in the open at https://github.com/ArloSoftware/arlowp-plugin. The third-party libraries are bundled as published by their authors, including their minified files, except as described in THIRD-PARTY-NOTICES.txt: the Bootstrap 3 CSS is namespaced and modified, and slick.min.css is a minified copy of slick's slick.css made by Arlo. This plugin has no build step for them, and the non-minified source of each one is available at the upstream address given in THIRD-PARTY-NOTICES.txt.
 
 == Installation ==
+
 = From your WordPress dashboard =
 
 1. Visit *Plugins > Add New*
 2. Search for `Arlo Training Management Software`
-3. Activate Arlo from your *Plugins* page.
+3. Click *Install Now*, then *Activate*
 
-= From WordPress.org =
+= Manually =
 
-1. Download the Arlo WordPress plugin.
-2. Upload the `arlo-training-and-event-management-system` directory to your `/wp-content/plugins/` directory, using your favorite method (ftp, sftp, scp, etc...)
-3. Activate Arlo from your *Plugins* page.
+1. [Download the plugin ZIP file](https://downloads.wordpress.org/plugin/arlo-training-and-event-management-system.latest-stable.zip) and unzip it
+2. Upload the `arlo-training-and-event-management-system` folder to the `/wp-content/plugins/` directory, using FTP, SFTP or similar
+3. Activate Arlo Training Management Software from your *Plugins* page
 
-= Once Activated =
+= Once activated =
 
-1. Upon activation, the plugin creates any missing Arlo pages (Events, Upcoming Events, Event search, Schedule, Online Activities, Venues, Presenters) as drafts and assigns them to their Arlo page types. Existing pages with the same slugs, for example from a previous installation, are reused unchanged. Go to your *Pages* and publish each draft before continuing.
-2. Visit *Arlo > Settings* and enter your Arlo platform name, then click *Save Changes*. This connects the plugin to your platform and begins syncing your data automatically. Nothing is sent to Arlo until you do. (To try the plugin first, click *Test with demo data* instead: it connects to Arlo's demo platform, `websitetestdata`, publishes the draft Arlo pages, assigns them and downloads demo event data.)
-3. In *Arlo > Settings*, open the *Pages* tab and check that each published page is assigned to its corresponding Arlo page type. Pages that already existed are not assigned automatically.
-4. Save the settings.
+You need an Arlo account to show your own data. A free Arlo trial works.
 
-= Once Configured =
+1. The plugin creates any missing Arlo pages (Events, Event search, Upcoming Events, Online Activities, Schedule, Presenters and Venues) as drafts. Go to *Pages* and publish each one.
+2. Go to *Arlo > Settings*, enter your Arlo platform name (the part before `.arlo.co`) in the *Arlo platform URL* field, and click *Save Changes*. The plugin then connects to your platform and starts syncing your data. To try the plugin first, click *Test with demo data* instead.
+3. Open the *Pages* tab and check that each published page is assigned to its Arlo page type. If a page that already existed is not assigned, choose it as the *Host page*, then click *Save Changes*.
 
-* The Arlo plugin comes with a lot of different shortcodes, and you can customize your plugin with the shortcodes. For more information about the shortcodes please visit the [Arlo developer site](https://developer.arlo.co/doc/wordpress/index?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing)
+= Once configured =
+
+Use shortcodes and editable templates to control how your data appears. See the [Arlo developer documentation](https://developer.arlo.co/doc/wordpress/index?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing).
 
 == Frequently Asked Questions ==
 
-= Where can I find all Arlo for WordPress FAQ’s? =
+= Do I need an Arlo account? =
 
-You can find all [Arlo for WordPress FAQ's](https://support.arlo.co/hc/en-gb/articles/211908963?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing) on the Arlo online support portal.
+Yes, to show your own courses and events. You can [sign up for a free Arlo trial](https://www.arlo.co/register?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing). To look around first, *Test with demo data* in *Arlo > Settings* connects the plugin to Arlo's demo platform.
+
+= Do I need to know how to code? =
+
+No. The ready-made themes and pages work without code. Changing the layout of Arlo pages uses HTML, CSS and shortcodes, so for that you may want a developer. See the [developer documentation](https://developer.arlo.co/doc/wordpress/index?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing).
 
 = Can I use my existing WordPress theme? =
 
 Yes. Arlo works with most WordPress themes. You can adjust its styling with WordPress's own *Additional CSS*: *Appearance > Customize > Additional CSS* on classic themes, or *Appearance > Editor > Styles > Additional CSS* on block themes.
 
-= Can I use the plugin without an Arlo platform? =
-
-Not for your own courses and events. You need an Arlo account to show them, and you can [sign up for a free Arlo trial](https://www.arlo.co/register?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing). To look around first, *Test with demo data* in *Arlo > Settings* connects the plugin to Arlo's demo platform.
-
 = Where do my visitors register and pay? =
 
 Registration and payment happen on Arlo's checkout, not on your WordPress site. Your pages show availability and a *Register* link, and selecting it opens Arlo's checkout in a new tab. You can change how the checkout looks in your Arlo account.
 
+= Will my pages slow down or break if Arlo is unavailable? =
+
+No. The plugin keeps a copy of your published Arlo data on your site and builds your pages from it, so showing a page does not wait for Arlo. If Arlo cannot be reached for a while, your pages keep showing the last copy.
+
 = How often does my site update from Arlo? =
 
-A site set to the *Production* deployment mode checks for new data automatically in the background about every 30 minutes. A site set to *Non-production* (for staging or test sites) syncs daily, or weekly when it uses the demo platform. Saving settings for the first time with no platform or the demo platform sets *Non-production*, which you can change at any time. To update straight away, save your settings and select *Synchronize now* in *Arlo > Settings*. Large platforms can take several minutes to import.
+A site set to *Production* in *Arlo > Settings > General > Deployment* checks for new data in the background about every 30 minutes. A site set to *Non-production* (for staging or test sites) syncs daily, or weekly when it uses the demo platform. A site that started with the demo platform is set to *Non-production*, so check *Deployment* and save when you connect your own platform. To update straight away, select *Synchronize now* in *Arlo > Settings*.
 
-= What does the Importer mode setting do? =
+= Can I show only some of my courses or events? =
 
-*Arlo > Settings > Misc* shows an *Importer mode* setting. *Default* always imports the full data and is the most reliable option for any dataset size. *Default + Delta (experimental)* is a best-effort optimisation that applies only the changes since the last import. It is available to every site and is off by default. Delta import is not guaranteed: if it cannot be used, the import continues automatically with the full import, which gives the same result. Delta needs InnoDB database tables. Without them the setting is shown disabled and full imports are used.
+Yes. Page filters show or hide courses and events by category, tag, delivery method and location.
+
+= Does it support multiple regions and currencies? =
+
+Yes. If your Arlo platform has more than one region, map them in *Arlo > Settings > Regions*. Visitors then see the events and prices for their region, in that region's currency, and can switch region with a region selector. A page shows one currency at a time and the plugin does not convert between currencies, so create a region in Arlo for each currency you sell in. If your platform has a single region, leave the regions empty.
+
+= Does it work on a WordPress multisite network? =
+
+Yes. You can activate it on individual sites or network-wide. Each site has its own settings and data and connects to its own Arlo platform. See the [developer documentation](https://developer.arlo.co/doc/wordpress/import?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing) for scheduling advice on networks.
+
+= Does it work with caching plugins and caching hosts? =
+
+Yes. After an import makes new data live, the plugin automatically clears WP Super Cache and W3 Total Cache. On Kinsta, it can also ask Kinsta to clear its cache (*Arlo > Settings > Misc*). With other caching plugins, set a short expiry for the pages that show Arlo data, or clear the cache from the `arlo_page_cache_purge_requested` action.
 
 = Is any part of the plugin locked or limited? =
 
-No. Every feature of the plugin is available on every site. Nothing in the plugin is locked, limited, or switched off by a licence key, trial period, usage limit, or plan. Where a feature has a technical precondition (for example, *Default + Delta* importer mode needs InnoDB database tables), the settings screen says so.
+No. Every feature of the plugin is available on every site. Nothing in the plugin is locked, limited, or switched off by a licence key, trial period, usage limit, or plan.
 
 = Does the plugin add a Powered by Arlo link to my site? =
 
 Not unless you choose it. The *Powered by Arlo* credit is off by default and is shown only after an administrator ticks the box in the one-time notice on the Arlo settings screen, or in *Arlo > Settings > Misc*. It appears only where a template contains the `[arlo_powered_by]` shortcode, links to `www.arlo.co`, and no feature depends on it.
-
-= Why is my template read only? =
-
-Templates are shortcode markup that prints on your site, so, like WordPress's own raw HTML and CSS, only users who are allowed to add raw HTML can edit them. On a single site that is administrators; on a multisite network it is super administrators; and nobody can if `DISALLOW_UNFILTERED_HTML` is set in `wp-config.php`. Everyone else can read a template but not change it, and can still change the other Arlo settings.
-
-= Why am I being asked to migrate my Custom CSS? =
-
-Arlo no longer keeps custom CSS in the plugin. It now lives in WordPress's own *Additional CSS*, so it is kept with your theme settings and is not lost when the plugin updates. If your site had custom CSS, it keeps working exactly as before until you migrate it. You only need to do this if the *Custom CSS* tab in *Arlo > Settings* shows a warning icon and a migration message, and if you no longer need that CSS you can discard it there instead.
-
-1. Review your CSS in the editor. Changes made there are not published; they are only used when you check or migrate.
-2. Select *Check migration readiness* and fix any items marked *Must fix*.
-3. Tick the confirmation checkbox and select *Migrate now*.
-4. Check your live pages to make sure they still look right.
-
-Migrating needs WordPress's `edit_css` permission, which administrators have on a single site and only super administrators have on a multisite network. After migration, edit your CSS in *Additional CSS*. Your CSS is kept inside a block marked `ARLO-CUSTOM-CSS` in *Additional CSS*, and *Revert* on the *Custom CSS* tab moves it back for as long as that block can still be found. *Additional CSS* is stored separately for each theme, so if you change theme, copy your CSS into the new theme's *Additional CSS*.
-
-= Where can I find documentation? =
-
-The plugin's documentation can be found in our [Arlo developer site](https://developer.arlo.co/doc/wordpress/index?utm_source=wordpress%20marketplace&utm_medium=referral%20organic&utm_campaign=wordpress%20marketplace%20listing).
-
 
 = How do I get support or report a bug? =
 
@@ -258,7 +244,7 @@ Arlo Training Management Software is written in English. Translations can be con
 11. Theme Starter – Presenters
 12. Theme Block – Venues
 13. Theme Starter – Catalogue – Mobile version
-14. Admin – Custom Css
+14. Admin – Custom CSS
 15. Admin – Pages
 16. Admin – General
 17. Admin – Regions
@@ -266,6 +252,19 @@ Arlo Training Management Software is written in English. Translations can be con
 
 
 == Changelog ==
+
+= 5.3.0 =
+* Improvement: Course pages that list a large number of dates now load faster and use far fewer database queries, especially on sites with a lot of Arlo data.
+* Improvement: Old import task and import request records are now removed automatically after imports finish, so these database tables no longer grow without limit on sites that have been synchronising for a long time.
+* Improvement: Better error messages on sites where the scheduler's requests to the site itself are blocked or not working, such as cloned or staging sites. The Arlo log now says why an import is paused, and the import task no longer shows "Waiting on import snapshot callback" after the callback has arrived.
+* Improvement: A new *Test self-request* button under *Arlo > Settings > System requirements* checks that the site can contact itself.
+* Improvement: On sites hosted at Kinsta, the plugin can now ask Kinsta to clear its cache after an import. It is on for new installs, and off for sites that already have Arlo until you turn it on. You can also limit how often it happens under *Arlo > Settings > Misc*.
+* Fix: In Theme Z, "Show more" no longer loads the images and tracking pixels of the page it reads the next items from a second time.
+* Fix: The requests that Theme Z's "Show more" buttons make for the next courses now tell shared caches not to store the response and search engines not to index it, so a cache that ignores the query string can no longer show a batch of courses in place of the page. The page itself is unchanged.
+* Fix: A caching plugin that fails when the plugin asks it to clear its cache no longer stops an import from finishing.
+* Fix: *Enable connection healthchecks* and *Automatic synchronization enabled* are now on by default, and no longer change by themselves when you apply a theme, delete a shortcode or add draft pages.
+* Fix: The plugin no longer stops with a fatal error when it is activated on a PHP build that does not define GLOB_BRACE, such as WordPress Playground and Alpine-based hosting.
+* Compatibility: Support for WordPress 7.2.
 
 = 5.2.2 =
 * Improvement: Updated Swiper (Theme Z) to 14.4.0 and Font Awesome Free (Theme Z) to 7.3.1.
@@ -421,5 +420,5 @@ Arlo Training Management Software is written in English. Translations can be con
 For the complete changelog see [CHANGELOG.txt](https://plugins.svn.wordpress.org/arlo-training-and-event-management-system/trunk/CHANGELOG.txt).
 
 == Upgrade Notice ==
-= 5.2.0 =
-Back up your files and database before upgrading. "Powered by Arlo" is now off by default (opt in under Arlo > Settings > Misc). Custom CSS moves to Additional CSS and keeps working until migrated. Editing templates now needs permission to add raw HTML.
+= 5.3.0 =
+Please make sure that you have a backup (from the files and from the database) before you do any upgrades.

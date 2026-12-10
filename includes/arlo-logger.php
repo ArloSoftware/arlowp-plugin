@@ -12,7 +12,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  *
  * Remarks:
  * - `execute_log_maintenance()` is called explicitly by import lifecycle
- *   boundaries, not by every write. The one exception is the throttled
+ *   boundaries (through `PluginMaintenance`, which shares one time budget with
+ *   the task and import-entry pruning), not by every write. The one exception is the throttled
  *   `log_rejected_callback()` and `log_rejected_matched_callback()`, which each
  *   run one bounded batch per throttle window.
  * - `get_log_rows()` reads back through `CacheControl::GROUP_LOG`, invalidated
@@ -531,16 +532,19 @@ class Logger {
 	 * incomplete or failed status for admins, and never lets maintenance exceptions
 	 * escape into the importer.
 	 *
-	 * @param int $max_batches Maximum delete batches to run in this pass.
+	 * @param int            $max_batches Maximum delete batches to run in this pass.
+	 * @param int|float|null $max_seconds Wall-clock ceiling for this pass; null uses `LOG_CLEANUP_MAX_SECONDS`. A coordinator
+	 *                                    that shares one budget across several maintenance steps passes the share it allows.
 	 * @return array Structured maintenance status.
 	 */
-	public static function execute_log_maintenance( $max_batches = self::LOG_CLEANUP_MAX_BATCHES ): array {
+	public static function execute_log_maintenance( $max_batches = self::LOG_CLEANUP_MAX_BATCHES, $max_seconds = null ): array {
 		$started_at         = microtime( true );
 		$max_batches        = max( 1, intval( $max_batches ) );
+		$max_seconds        = is_numeric( $max_seconds ) ? max( 0.25, (float) $max_seconds ) : self::LOG_CLEANUP_MAX_SECONDS;
 		$retention_max_rows = self::get_retention_max_rows();
 
 		try {
-			$status = self::delete_rows_outside_retention_window( $retention_max_rows, $max_batches, self::LOG_CLEANUP_MAX_SECONDS, $started_at );
+			$status = self::delete_rows_outside_retention_window( $retention_max_rows, $max_batches, $max_seconds, $started_at );
 			if ( $status['rows_deleted'] > 0 ) {
 				CacheControl::cache_delete( CacheControl::GROUP_LOG );
 			}
@@ -555,7 +559,7 @@ class Logger {
 			);
 		}
 
-		self::log_diagnostic( self::DIAGNOSTIC_VERBOSITY_DEBUG, 'Log maintenance ran [retention_max_rows=' . $retention_max_rows . '; max_batches=' . $max_batches . '; max_seconds=' . self::LOG_CLEANUP_MAX_SECONDS . ']' );
+		self::log_diagnostic( self::DIAGNOSTIC_VERBOSITY_DEBUG, 'Log maintenance ran [retention_max_rows=' . $retention_max_rows . '; max_batches=' . $max_batches . '; max_seconds=' . $max_seconds . ']' );
 		self::log_diagnostic(
 			self::DIAGNOSTIC_VERBOSITY_DEBUG,
 			'Log maintenance completed [status=' . $status['status'] . '; reason=' . ( $status['reason'] !== '' ? $status['reason'] : 'none' ) . '; rows_deleted=' . ( is_null( $status['rows_deleted'] ) ? 'unknown' : $status['rows_deleted'] ) . '; batches=' . $status['batches'] . '; backlog=' . ( ! empty( $status['has_backlog_remaining'] ) ? 'true' : 'false' ) . '; elapsed_seconds=' . $status['elapsed_seconds'] . ']'
@@ -740,7 +744,7 @@ class Logger {
 	 *
 	 * @param int   $retention_max_rows Maximum rows to retain.
 	 * @param int   $max_batches        Maximum number of batches to run.
-	 * @param int   $max_seconds        Wall-clock ceiling for the maintenance pass.
+	 * @param int|float $max_seconds    Wall-clock ceiling for the maintenance pass.
 	 * @param float $started_at         Maintenance start time from microtime(true).
 	 * @return array Structured maintenance status.
 	 */
@@ -749,7 +753,7 @@ class Logger {
 
 		$retention_max_rows = self::normalize_retention_max_rows( $retention_max_rows );
 		$max_batches        = max( 1, intval( $max_batches ) );
-		$max_seconds        = max( 1, intval( $max_seconds ) );
+		$max_seconds        = max( 0.25, (float) $max_seconds );
 		$table              = $wpdb->prefix . 'arlo_log';
 		$rows_deleted       = 0;
 		$batches            = 0;
@@ -939,11 +943,11 @@ class Logger {
 	 * Check whether maintenance still has time budget left for support-only work.
 	 *
 	 * @param float $started_at Maintenance start time from microtime(true).
-	 * @param int   $max_seconds Wall-clock ceiling for the maintenance pass.
+	 * @param int|float $max_seconds Wall-clock ceiling for the maintenance pass.
 	 * @return bool True when another optional query may run inside the budget.
 	 */
 	private static function has_log_maintenance_time_remaining( $started_at, $max_seconds ): bool {
-		return ( microtime( true ) - $started_at ) < max( 1, intval( $max_seconds ) );
+		return ( microtime( true ) - $started_at ) < max( 0.25, (float) $max_seconds );
 	}
 
 	/**

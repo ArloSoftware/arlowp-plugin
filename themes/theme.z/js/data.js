@@ -4,6 +4,8 @@
 // arloAppenCloseIconToModal (function.js). The class names below, misspellings included, are the ones the templates
 // and shortcodes render, so they must be changed in the templates first.
 jQuery(function($) {
+    'use strict';
+
     // The lists that page through a pager's next link, each with its Show more button. The class names are the ones
     // the templates render.
     const PAGED_LISTS = {
@@ -15,6 +17,19 @@ jQuery(function($) {
         activities: { listClass: 'arlo-activities', buttonSelector: '.arlo-more-oa' },
     };
     const ANY_PAGED_LIST = Object.values(PAGED_LISTS).map((config) => '.' + config.listClass).join(', ');
+
+    // The body of a fetched page, parsed in a document of its own. Elements created in the live document start loading
+    // their images and other resources even when they are never attached, so a response that is only read from, such as
+    // a next batch, must not be parsed there. Only what the script copies or moves into the page is adopted by it.
+    // The body is taken out of the parsed document because jQuery treats a script inside an element that is attached to
+    // a document as already run, and would not run a card's script when the card is moved into the page.
+    // Empty when the response is not text.
+    function bodyOf(html) {
+        if (typeof html !== 'string') return $();
+        const body = new DOMParser().parseFromString(html, 'text/html').body;
+        body.remove();
+        return $(body);
+    }
 
     // A list together with the pager and Show more buttons that belong to it. Searching outward from the list, the
     // first ancestor that holds both a pager and a button is the list's own template; the search never enters an
@@ -141,9 +156,7 @@ jQuery(function($) {
         // The scope of the list at the position on the fetched page. Positions only identify a list when the page has
         // as many lists of this kind as this one, so a page with fewer or more has no list that can be trusted.
         listOf(html, position, count) {
-            if (typeof html !== 'string') return null;
-            const $page = $('<div></div>').append($.parseHTML(html, document, true));
-            const $lists = $page.find('.' + this.listClass);
+            const $lists = bodyOf(html).find('.' + this.listClass);
             const $list = $lists.length === count ? $lists.eq(position) : $();
             return $list.length > 0 ? new ListScope($list, this.listClass, this.buttonSelector) : null;
         }
@@ -248,7 +261,7 @@ jQuery(function($) {
         // A response lists every group the request selects, and a category with descendants selects each of them, so only
         // the courses of the group whose button has the clicked slug are taken. A group the response does not list has no more.
         groupCourses(html, slug) {
-            const $groupList = $(html).find('.arlo-btn-more-event').filter(function() {
+            const $groupList = bodyOf(html).find('.arlo-btn-more-event').filter(function() {
                 return ($(this).attr('data-slug') || '') === slug;
             }).first();
             return this.listOf($groupList).find(this.itemSelector);

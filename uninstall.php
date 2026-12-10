@@ -65,6 +65,7 @@ function arlo_clear_scheduled_hooks() {
 	wp_clear_scheduled_hook( 'arlo_scheduler', array( 3 ) );
 	wp_clear_scheduled_hook( 'arlo_set_import' );
 	wp_clear_scheduled_hook( 'arlo_import' );
+	wp_clear_scheduled_hook( 'arlo_kinsta_cache_purge_due' );
 }
 
 /**
@@ -196,6 +197,9 @@ function arlo_delete_options() {
 		'arlo_rejected_callback_log_state',
 		'arlo_rejected_matched_callback_log_state',
 		'arlo_rewrite_signature',
+		'arlo_kinsta_cache_purge_requested',
+		'arlo_kinsta_cache_purge_announced',
+		'arlo_kinsta_cache_purge_last',
 	];
 
 	foreach ( $options as $option ) {

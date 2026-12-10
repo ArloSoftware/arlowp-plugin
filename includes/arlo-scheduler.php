@@ -135,6 +135,32 @@ class Scheduler {
 	 */
 	const TASK_ENQUEUE_LOCK_TTL_SECONDS = 60;
 
+	/**
+	 * Newest task rows kept when finished rows are trimmed.
+	 *
+	 * Scheduled imports are queued at most every 30 minutes, so 1,000 rows cover about 21 days of history.
+	 * Nothing reads finished rows beyond the newest failed scheduled import; the diagnostic log holds
+	 * the history that support uses.
+	 */
+	const TASK_RETENTION_MAX_ROWS = 1000;
+
+	/** Task rows removed per maintenance batch. */
+	const TASK_PRUNE_BATCH_ROWS = 500;
+
+	/** Most batches one maintenance pass runs, whatever time is left. */
+	const TASK_PRUNE_MAX_BATCHES = 4;
+
+	/**
+	 * How long ago a task row must last have changed before maintenance may remove it.
+	 *
+	 * A task that just ended, or one that failed while a pass was running, is left alone: removing it could change
+	 * which failed import is the newest, and the sync-error check depends on that row.
+	 */
+	const TASK_PRUNE_MIN_AGE_SECONDS = HOUR_IN_SECONDS;
+
+	/** Largest value of the `task_id` column (int(11)); the orphan probe's bound when no retention cutoff exists. */
+	const MAX_TASK_ID = 2147483647;
+
 	/*
 	 * Async task state model (arlo_async_tasks table). These literals appear as
 	 * bare integers throughout this class (e.g. update_task($id, 3)); this is the
@@ -400,6 +426,42 @@ class Scheduler {
 		// only terminal tasks must reject the caller so a stale request cannot revive them.
 		return ! $this->is_task_terminal( $task_id );
 	}
+
+	/**
+	 * Replaces the text of a task only while it is paused.
+	 *
+	 * Writes the text and nothing else: the status is not changed, so a task another request has already resumed
+	 * or finished is never moved back, and `task_modified` is left alone so a text change cannot extend the
+	 * stalled-task window.
+	 *
+	 * @param int    $task_id          Task id to update.
+	 * @param string $task_status_text New status text; ignored when empty.
+	 * @return bool True when the paused task's text was written.
+	 */
+	public function update_paused_task_text( $task_id, $task_status_text ): bool {
+		global $wpdb;
+
+		if ( '' === (string) $task_status_text ) {
+			return false;
+		}
+
+		$sql = "
+		UPDATE
+			{$wpdb->prefix}arlo_async_tasks
+		SET
+			task_status_text = %s
+		WHERE
+			task_id = %d
+		AND
+			task_status = 1
+		";
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The SQL statement is prepared here. Import related queries do not need caching. Direct database query is required for custom table.
+		$query = $wpdb->query( Utilities::prepare_sql( $sql, [ (string) $task_status_text, intval( $task_id ) ] ) );
+
+		return false !== $query && intval( $query ) > 0;
+	}
+
 	/**
 	 * Writes arbitrary JSON task data for a scheduler task.
 	 *
@@ -871,6 +933,208 @@ class Scheduler {
 		return $this->delete_tasks( 1 );
 	}
 
+	/**
+	 * Returns the import ids whose bookkeeping must be left alone because something may still read it.
+	 *
+	 * That is every import a non-terminal task is working on, and every import of a task that ended within
+	 * `TASK_PRUNE_MIN_AGE_SECONDS`: the stalled-task sweep marks a task failed and only then reads its import
+	 * entry to count a missed callback, and another request's maintenance pass must not remove it in between.
+	 * The ids come from decoded task state, not a LIKE match, for the reason given on `get_active_task_by_import_id()`.
+	 *
+	 * @return int[]|null The ids, or null when they cannot be established (a query failed or a stored
+	 *                    state is unreadable), in which case the caller must not delete anything.
+	 */
+	public function get_import_ids_in_use(): ?array {
+		global $wpdb;
+
+		$recent_since = gmdate( 'Y-m-d H:i:s', time() - self::TASK_PRUNE_MIN_AGE_SECONDS );
+
+		try {
+			$state_rows = MaintenanceDatabase::run_quietly(
+				static function () use ( $wpdb, $recent_since ): array {
+					return MaintenanceDatabase::get_col(
+						"SELECT d.data_text FROM {$wpdb->prefix}arlo_async_tasks AS t INNER JOIN {$wpdb->prefix}arlo_async_task_data AS d ON d.data_task_id = t.task_id WHERE t.task_status IN (0, 1, 2) OR COALESCE(t.task_modified, t.task_created, '1970-01-01 00:00:00') >= %s",
+						array( $recent_since )
+					);
+				}
+			);
+		} catch ( \Throwable $e ) {
+			return null;
+		}
+
+		$import_ids = array();
+		foreach ( $state_rows as $state_text ) {
+			$state = json_decode( (string) $state_text, true );
+			if ( ! is_array( $state ) ) {
+				return null;
+			}
+
+			if ( ! isset( $state['import_id'] ) ) {
+				continue;
+			}
+
+			if ( ! is_scalar( $state['import_id'] ) || ! is_numeric( $state['import_id'] ) ) {
+				return null;
+			}
+
+			$import_ids[] = (int) $state['import_id'];
+		}
+
+		return array_values( array_unique( $import_ids ) );
+	}
+
+	/**
+	 * Removes old finished task rows, and their data rows, in bounded batches.
+	 *
+	 * Retention is by row count: the newest `$retain_rows` task rows are kept, found with a primary-key
+	 * cutoff as the log's maintenance does. Only status 3 and 4 rows below the cutoff are removed, so
+	 * queued, paused and running tasks are never touched. The newest failed scheduled import row is also
+	 * kept, because it is all `has_failed_scheduled_import_since()` needs to answer as the full history would.
+	 * Data rows are deleted before their task rows, so an interrupted pass leaves a task without data, which
+	 * every reader tolerates, and never a data row without a task. Orphaned data rows below the cutoff are
+	 * removed last.
+	 *
+	 * Never throws. A failed query ends the pass with a `failed` status; whatever was not removed waits for
+	 * the next call.
+	 *
+	 * @param MaintenanceBudget $budget      Time allowance for this pass.
+	 * @param int               $batch_rows  Task rows removed per batch.
+	 * @param int               $retain_rows Newest task rows to keep.
+	 * @return array Structured status; see `PluginMaintenance::build_status()`.
+	 */
+	public function prune_terminal_tasks( MaintenanceBudget $budget, int $batch_rows = self::TASK_PRUNE_BATCH_ROWS, int $retain_rows = self::TASK_RETENTION_MAX_ROWS ): array {
+		$started_at = microtime( true );
+		$batch_rows = max( 1, $batch_rows );
+
+		try {
+			return MaintenanceDatabase::run_quietly(
+				function () use ( $budget, $batch_rows, $retain_rows, $started_at ): array {
+					return $this->prune_terminal_task_rows( $budget, $batch_rows, max( 1, $retain_rows ), $started_at );
+				},
+				true
+			);
+		} catch ( \Throwable $e ) {
+			return PluginMaintenance::build_status( 'failed', 'query_failed', $started_at, array( 'error' => $e->getMessage() ) );
+		}
+	}
+
+	/**
+	 * Does the work of prune_terminal_tasks(); database failures are thrown for the caller to report.
+	 *
+	 * @param MaintenanceBudget $budget      Time allowance for this pass.
+	 * @param int               $batch_rows  Task rows removed per batch.
+	 * @param int               $retain_rows Newest task rows to keep.
+	 * @param float             $started_at  Pass start from microtime( true ).
+	 * @return array Structured status.
+	 * @throws \RuntimeException When a query fails.
+	 */
+	private function prune_terminal_task_rows( MaintenanceBudget $budget, int $batch_rows, int $retain_rows, float $started_at ): array {
+		global $wpdb;
+
+		$tasks = $wpdb->prefix . 'arlo_async_tasks';
+		$data  = $wpdb->prefix . 'arlo_async_task_data';
+
+		// The reads before the first batch are not budgeted. A pass that starts with time left always removes
+		// at least one batch, so a slow lookup can never leave the backlog undrained.
+		$may_run_first_batch = ! $budget->is_exhausted();
+
+		$cutoff_id = MaintenanceDatabase::get_var( "SELECT task_id FROM {$tasks} ORDER BY task_id DESC LIMIT 1 OFFSET %d", array( $retain_rows - 1 ) );
+		// With fewer rows than the retention there is nothing to trim, but orphaned data rows are still looked for.
+		$has_cutoff = null !== $cutoff_id;
+		$cutoff_id  = $has_cutoff ? (int) $cutoff_id : self::MAX_TASK_ID;
+
+		// Resolved before any delete: if this cannot be read, nothing is removed.
+		$protected_id = 0;
+		if ( $has_cutoff ) {
+			$protected_id = (int) MaintenanceDatabase::get_var(
+				"SELECT task_id FROM {$tasks} WHERE task_task = %s AND task_priority = 0 AND task_status = 3 ORDER BY COALESCE(task_modified, task_created) DESC, task_id DESC LIMIT 1",
+				array( 'import' )
+			);
+		}
+		$changed_before = gmdate( 'Y-m-d H:i:s', time() - self::TASK_PRUNE_MIN_AGE_SECONDS );
+
+		// A row that changed within the minimum age is never a candidate, so a task that fails while this pass runs cannot be removed.
+		$candidate_sql = "SELECT task_id FROM {$tasks} WHERE task_id < %d AND task_status IN (3, 4) AND task_id <> %d AND COALESCE(task_modified, task_created, '1970-01-01 00:00:00') < %s ORDER BY task_id ASC LIMIT %d";
+		$rows_deleted  = 0;
+		$batches       = 0;
+		$last_batch    = 0.0;
+		$exhausted     = ! $has_cutoff;
+
+		$orphans_may_remain = false;
+
+		while ( $has_cutoff && $batches < self::TASK_PRUNE_MAX_BATCHES ) {
+			if ( ! ( 0 === $batches && $may_run_first_batch ) && ! $budget->has_time_for( $last_batch ) ) {
+				break;
+			}
+
+			$batch_started = microtime( true );
+			$task_ids      = array_map( 'intval', MaintenanceDatabase::get_col( $candidate_sql, array( $cutoff_id, $protected_id, $changed_before, $batch_rows ) ) );
+			if ( array() === $task_ids ) {
+				$exhausted = true;
+				break;
+			}
+
+			$placeholders = implode( ',', array_fill( 0, count( $task_ids ), '%d' ) );
+			MaintenanceDatabase::execute( "DELETE FROM {$data} WHERE data_task_id IN ({$placeholders})", $task_ids );
+			$rows_deleted += MaintenanceDatabase::execute( "DELETE FROM {$tasks} WHERE task_id IN ({$placeholders}) AND task_status IN (3, 4)", $task_ids );
+			++$batches;
+			$last_batch = microtime( true ) - $batch_started;
+
+			if ( count( $task_ids ) < $batch_rows ) {
+				$exhausted = true;
+				break;
+			}
+		}
+
+		if ( $exhausted && $batches < self::TASK_PRUNE_MAX_BATCHES && $budget->has_time_for( $last_batch ) ) {
+			$orphan_ids = array_map(
+				'intval',
+				MaintenanceDatabase::get_col(
+					"SELECT d.data_task_id FROM {$data} AS d WHERE d.data_task_id < %d AND NOT EXISTS (SELECT 1 FROM {$tasks} AS t WHERE t.task_id = d.data_task_id) ORDER BY d.data_task_id ASC LIMIT %d",
+					array( $cutoff_id, $batch_rows )
+				)
+			);
+			if ( array() !== $orphan_ids ) {
+				$placeholders  = implode( ',', array_fill( 0, count( $orphan_ids ), '%d' ) );
+				$rows_deleted += MaintenanceDatabase::execute( "DELETE FROM {$data} WHERE data_task_id IN ({$placeholders})", $orphan_ids );
+				++$batches;
+				$exhausted = count( $orphan_ids ) < $batch_rows;
+				if ( ! $exhausted ) {
+					$orphans_may_remain = true;
+				}
+			}
+		}
+
+		if ( $exhausted ) {
+			return PluginMaintenance::build_status(
+				'cleaned',
+				'',
+				$started_at,
+				array(
+					'rows_deleted' => $rows_deleted,
+					'batches'      => $batches,
+				)
+			);
+		}
+
+		// Out of batches or time: report the backlog without probing again once the budget is spent.
+		$has_backlog = true;
+		if ( $budget->has_time_for( 0.0 ) && ! $orphans_may_remain ) {
+			$has_backlog = null !== MaintenanceDatabase::get_var( $candidate_sql, array( $cutoff_id, $protected_id, $changed_before, 1 ) );
+		}
+
+		return PluginMaintenance::build_status(
+			$has_backlog ? 'partial' : 'cleaned',
+			$has_backlog ? ( $budget->is_exhausted() ? 'time_budget_exceeded' : 'retention_backlog' ) : '',
+			$started_at,
+			array(
+				'rows_deleted'          => $rows_deleted,
+				'batches'               => $batches,
+				'has_backlog_remaining' => $has_backlog,
+			)
+		);
+	}
+
 	private function delete_tasks( $status = null, $priority = null, $task_id = null, $limit = null ) {
 		global $wpdb;
 		$has_status_filter = is_array( $status );
@@ -961,7 +1225,8 @@ class Scheduler {
 				{$wpdb->prefix}arlo_async_tasks AS tasks
 			SET
 				task_status = 4,
-				task_status_text = 'Import task terminated'
+				task_status_text = 'Import task terminated',
+				task_modified = %s
 			WHERE
 				task_id >= %d
 			AND
@@ -969,6 +1234,7 @@ class Scheduler {
 			AND
 				task_status IN (0, 1, 2)
 			",
+					gmdate( 'Y-m-d H:i:s' ),
 					$task_id,
 					'import'
 				)
@@ -1015,12 +1281,14 @@ class Scheduler {
 				{$wpdb->prefix}arlo_async_tasks AS tasks
 			SET
 				task_status = 4,
-				task_status_text = 'Import task terminated'
+				task_status_text = 'Import task terminated',
+				task_modified = %s
 			WHERE
 				task_task = %s
 			AND
 				task_status IN (0, 1, 2)
 			",
+				gmdate( 'Y-m-d H:i:s' ),
 				'import'
 			)
 		);
@@ -1085,6 +1353,8 @@ class Scheduler {
 								$worker_outcome = 'failed';
 								if ( $this->update_task_if_active( $task[0]->task_id, 3, "Import task failed" ) ) {
 									$this->clear_cron();
+									// Run last, after the terminal transition was won, so a stale worker cannot trigger cleanup for lost work.
+									$this->run_maintenance();
 								}
 							}
 							break;
@@ -1106,6 +1376,29 @@ class Scheduler {
 		} else {
 			$this->clear_cron();
 		}
+	}
+
+	/**
+	 * Runs plugin housekeeping without ever affecting the task that just ended.
+	 *
+	 * @return void
+	 */
+	private function run_maintenance(): void {
+		try {
+			$this->get_maintenance()->run();
+		} catch ( \Throwable $e ) {
+			// Housekeeping is best effort: whatever failed is left for the next lifecycle event.
+			unset( $e );
+		}
+	}
+
+	/**
+	 * Returns the plugin's maintenance coordinator; overridable for tests.
+	 *
+	 * @return PluginMaintenance
+	 */
+	protected function get_maintenance(): PluginMaintenance {
+		return $this->plugin->get_maintenance();
 	}
 
 	/**
@@ -1520,11 +1813,48 @@ class Scheduler {
 		$url  = add_query_arg( $this->get_query_args(), $this->get_query_url() );
 		$args = $this->get_post_args();
 
+		// Recorded before sending so a fast receiver cannot clear a marker that does not exist yet. The request is
+		// non-blocking, so its outcome is only known by whether this site's handler later confirms it.
+		SchedulerKickMonitor::record_sent( $url );
+
 		$response = wp_remote_post( esc_url_raw( $url ), $args );
 
 		if ( is_wp_error( $response ) ) {
 			Logger::log( 'Scheduler self-kick failed: ' . implode( ', ', $response->get_error_messages() ) );
 		}
+	}
+
+	/**
+	 * Sends one blocking request to the scheduler URL, carrying a probe token, and reports how it went.
+	 *
+	 * Used by the administrator's self-request test. It goes to the same URL as the real kick, so a rule keyed on the
+	 * path or action treats it the same way. Unlike the kick it carries no cookies and no nonce: when the stored
+	 * address points at another server, the administrator's login cookies must not be sent there, and the endpoint
+	 * answers a valid one-time token without needing either. Redirects are not followed, because the kick does not
+	 * follow them either, and the response is capped because only a short token is expected back.
+	 *
+	 * @param string $token Single-use probe token.
+	 * @return array{url:string,response:array|\WP_Error,elapsed_ms:int}
+	 */
+	public function send_probe_request( string $token ): array {
+		$url  = esc_url_raw( add_query_arg( $this->get_query_args(), $this->get_query_url() ) );
+		$args = array(
+			'timeout'             => SchedulerSelfProbe::TIMEOUT_SECONDS,
+			'blocking'            => true,
+			'redirection'         => 0,
+			'limit_response_size' => SchedulerSelfProbe::MAX_RESPONSE_BYTES,
+			'body'                => array( SchedulerSelfProbe::POST_FIELD => $token ),
+			'sslverify'           => $this->get_loopback_ssl_verify(),
+		);
+
+		$started  = microtime( true );
+		$response = wp_remote_post( $url, $args );
+
+		return array(
+			'url'        => $url,
+			'response'   => $response,
+			'elapsed_ms' => (int) round( ( microtime( true ) - $started ) * 1000 ),
+		);
 	}
 
 	private function try_kick_off_scheduler( $url ) {
@@ -1645,9 +1975,18 @@ class Scheduler {
 			'blocking'  => false,
 			'body'      => array( 'nonce' => wp_create_nonce( 'arlo_import' ) ),
 			'cookies'   => $_COOKIE,
-			// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- https_local_ssl_verify is a WordPress core filter; this loopback request intentionally mirrors core's own cron loopback SSL setting.
-			'sslverify' => apply_filters( 'https_local_ssl_verify', false ),
+			'sslverify' => $this->get_loopback_ssl_verify(),
 		);
+	}
+
+	/**
+	 * Whether loopback requests verify the site's TLS certificate, mirroring core's own cron loopback setting.
+	 *
+	 * @return bool
+	 */
+	private function get_loopback_ssl_verify(): bool {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- https_local_ssl_verify is a WordPress core filter; this loopback request intentionally mirrors core's own cron loopback SSL setting.
+		return (bool) apply_filters( 'https_local_ssl_verify', false );
 	}
 
 	/**

@@ -193,7 +193,8 @@ class DeltaRunCoordinator extends AbstractImportStep {
 	 * @return void
 	 */
 	private function apply_selected_event_availability( IncrementalRunRepository $repository, object $run, array $selections ): void {
-		$has_committed_bundle = false;
+		$has_committed_bundle  = false;
+		$has_changed_live_data = false;
 		try {
 			$fragment_indexes = [];
 			foreach ( $selections as $selection ) {
@@ -261,7 +262,8 @@ class DeltaRunCoordinator extends AbstractImportStep {
 					} : null,
 					$parameters->event_overlay_transaction_scope
 				);
-				$has_committed_bundle = true;
+				$has_committed_bundle  = true;
+				$has_changed_live_data = $has_changed_live_data || $writer->has_changed_committed_bundle();
 				CacheControl::cache_delete( CacheControl::GROUP_PRIMARY_OBJECTS );
 				CacheControl::invalidate_upcoming_widget_cache();
 				if ( 0 === $event_index && self::TEST_FAULT_AFTER_FIRST_COMMITTED_ROOT_ABORT === $this->test_fault_selector ) {
@@ -274,14 +276,16 @@ class DeltaRunCoordinator extends AbstractImportStep {
 				throw $exception;
 			}
 			if ( $has_committed_bundle || ( isset( $writer ) && $writer->has_committed_bundle() ) ) {
-				$has_committed_bundle = true;
+				$has_committed_bundle  = true;
+				$has_changed_live_data = $has_changed_live_data || ( isset( $writer ) && $writer->has_changed_committed_bundle() );
 				throw new DeltaFatalException( 'Event availability delta failed after its first committed bundle.', 0, $exception ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The chained exception is propagated to the importer and logged; it is not rendered.
 			}
 			$this->handle_prewrite_failure( $repository, $exception, 'selected_event_availability' );
 			$this->outcome = new DeltaCoordinatorOutcome( DeltaCoordinatorOutcome::CONTINUE_FULL_SHADOW );
 			return;
 		} finally {
-			if ( $has_committed_bundle ) {
+			// A committed bundle whose values already matched the database leaves rendered pages as they were.
+			if ( $has_changed_live_data ) {
 				$this->purge_page_caches_after_committed_availability();
 			}
 		}
@@ -314,7 +318,7 @@ class DeltaRunCoordinator extends AbstractImportStep {
 	}
 
 	/**
-	 * Purges supported page caches because committed availability changes are live.
+	 * Purges supported page caches because changed availability values are live.
 	 *
 	 * A failing third-party purge must not replace the delta outcome, so it is logged and swallowed.
 	 *
@@ -322,7 +326,7 @@ class DeltaRunCoordinator extends AbstractImportStep {
 	 */
 	private function purge_page_caches_after_committed_availability(): void {
 		try {
-			CacheControl::Clear();
+			CacheControl::Clear( CacheControl::PURGE_CONTEXT_AVAILABILITY );
 		} catch ( \Throwable $exception ) {
 			Logger::log_diagnostic( Logger::DIAGNOSTIC_VERBOSITY_DEBUG, 'Page cache purge failed after committed Event availability changes [run_id=' . $this->incremental_run_id . '; exception=' . get_class( $exception ) . '; message=' . $exception->getMessage() . ']', $this->import_id );
 		}

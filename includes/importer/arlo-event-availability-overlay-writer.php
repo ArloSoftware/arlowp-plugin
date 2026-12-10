@@ -33,6 +33,13 @@ class EventAvailabilityOverlayWriter {
 	private $bundle_committed = false;
 
 	/**
+	 * Whether the most recent committed bundle changed any stored availability value.
+	 *
+	 * @var bool
+	 */
+	private $bundle_changed_rows = false;
+
+	/**
 	 * Uses the supplied WordPress database connection, or the global connection when omitted.
 	 *
 	 * @param \wpdb|null $wpdb WordPress database connection.
@@ -53,7 +60,8 @@ class EventAvailabilityOverlayWriter {
 	 * @throws \RuntimeException When membership, update, audit, or transaction work fails.
 	 */
 	public function apply( int $import_id, object $event, ?callable $before_update = null, string $transaction_scope = DeltaRunParameters::EVENT_OVERLAY_TRANSACTION_SCOPE_STANDALONE ): void {
-		$this->bundle_committed = false;
+		$this->bundle_committed    = false;
+		$this->bundle_changed_rows = false;
 		// phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- These are validated external Arlo Event payload field names.
 		$this->assert_valid_event_contract_shape( $event );
 		if ( ! in_array( $transaction_scope, [ DeltaRunParameters::EVENT_OVERLAY_TRANSACTION_SCOPE_STANDALONE, DeltaRunParameters::EVENT_OVERLAY_TRANSACTION_SCOPE_ENLISTED ], true ) ) {
@@ -77,9 +85,9 @@ class EventAvailabilityOverlayWriter {
 				$before_update();
 			}
 			// Apply availability to the root and every declared session while their rows remain locked.
-			$this->update_row( (int) $rows[0]->e_id, EventAvailabilityExtractor::extract_root_db_row_values( $event ) );
+			$changed_rows = $this->update_row( (int) $rows[0]->e_id, EventAvailabilityExtractor::extract_root_db_row_values( $event ) );
 			foreach ( $this->get_persisted_sessions_from_event( $event ) as $session ) {
-				$this->update_row( $this->find_session_row_id( $rows, (int) $session->EventID ), EventAvailabilityExtractor::extract_session_db_row_values( $session ) );
+				$changed_rows = $this->update_row( $this->find_session_row_id( $rows, (int) $session->EventID ), EventAvailabilityExtractor::extract_session_db_row_values( $session ) ) || $changed_rows;
 			}
 			// Re-read the locked rows to prove the mapped values persisted before they become visible.
 			$this->assert_event_rows_match_availability( $rows, $event );
@@ -98,7 +106,8 @@ class EventAvailabilityOverlayWriter {
 					throw new DeltaFatalException( 'Event availability overlay commit outcome is unknown.', 0, $exception );
 				}
 			}
-			$this->bundle_committed = true;
+			$this->bundle_committed    = true;
+			$this->bundle_changed_rows = $changed_rows;
 		} catch ( \Throwable $exception ) {
 			if ( $standalone_commit_outcome_unknown ) {
 				// Do not let generic cleanup infer that the unacknowledged commit rolled back.
@@ -221,13 +230,15 @@ class EventAvailabilityOverlayWriter {
 	 *
 	 * @param int                 $row_id Locked local Event row id.
 	 * @param array<string,mixed> $values Availability fields.
-	 * @return void
+	 * @return bool Whether the row's stored values changed. A database connection that reports matched rather than changed rows always reports a change, which is the safe direction for cache invalidation.
 	 */
-	private function update_row( int $row_id, array $values ): void {
+	private function update_row( int $row_id, array $values ): bool {
 		$updated = $this->wpdb->update( $this->wpdb->prefix . 'arlo_events', $values, [ 'e_id' => $row_id ] );
 		if ( false === $updated || $updated > 1 ) {
 			throw new \RuntimeException( 'Could not update Event availability row.' );
 		}
+
+		return $updated > 0;
 	}
 
 	/**
@@ -374,6 +385,15 @@ class EventAvailabilityOverlayWriter {
 	 */
 	public function has_committed_bundle(): bool {
 		return $this->bundle_committed;
+	}
+
+	/**
+	 * Returns whether the most recent apply call committed a change to any stored availability value.
+	 *
+	 * @return bool
+	 */
+	public function has_changed_committed_bundle(): bool {
+		return $this->bundle_committed && $this->bundle_changed_rows;
 	}
 }
 // phpcs:enable WordPress.Files.FileName.InvalidClassFileName

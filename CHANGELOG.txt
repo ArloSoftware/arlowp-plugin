@@ -1,3 +1,43 @@
+== v5.3.0 ==
+
+Enhancements
+------------------
+* Course pages that list a large number of dates now load faster and use far
+  fewer database queries, especially on sites with a lot of Arlo data.
+* Old import task and import request records are now removed automatically
+  after imports finish, so these database tables no longer grow without limit
+  on sites that have been synchronising for a long time.
+* Better error messages on sites where the scheduler's requests to the site
+  itself are blocked or not working, such as cloned or staging sites. The Arlo
+  log now says why an import is paused, and the import task no longer shows
+  "Waiting on import snapshot callback" after the callback has arrived.
+* A new Test self-request button under Arlo > Settings > System requirements
+  checks that the site can contact itself.
+* On sites hosted at Kinsta, the plugin can now ask Kinsta to clear its cache
+  after an import. It is on for new installs, and off for sites that already
+  have Arlo until you turn it on. You can also limit how often it happens under
+  Arlo > Settings > Misc.
+
+Bug fixes
+------------------
+* In Theme Z, "Show more" no longer loads the images and tracking pixels of
+  the page it reads the next items from a second time.
+* The requests that Theme Z's "Show more" buttons make for the next courses
+  now tell shared caches not to store the response and search engines not to
+  index it, so a cache that ignores the query string can no longer show a
+  batch of courses in place of the page. The page itself is unchanged.
+* A caching plugin that fails when the plugin asks it to clear its cache no
+  longer stops an import from finishing.
+* Enable connection healthchecks and Automatic synchronization enabled are now
+  on by default, and no longer change by themselves when you apply a theme,
+  delete a shortcode or add draft pages.
+* The plugin no longer stops with a fatal error when it is activated on a PHP
+  build that does not define GLOB_BRACE, such as WordPress Playground and
+  Alpine-based hosting.
+
+Compatibility
+------------------
+* Support for WordPress 7.2.
 
 == v5.2.2 ==
 

@@ -478,12 +478,7 @@ class Templates {
 
 		$atts = array_merge( $atts, self::$event_template_atts );
 
-		$requested_event_page_number = null;
-		$requested_page_target       = \ArloTraining\Utilities::filter_string_polyfill( INPUT_GET, 'pagefor' );
-		$requested_event_page_raw    = \ArloTraining\Utilities::get_int_request_parameter( 'epage' );
-		if ( $requested_page_target === 'event' && $requested_event_page_raw !== null ) {
-			$requested_event_page_number = max( 1, (int) $requested_event_page_raw );
-		}
+		$requested_event_page_number = \ArloTraining\Utilities::get_requested_event_page_number();
 
 		$sql   = self::generate_list_sql( $atts, $import_id, false, $requested_event_page_number );
 		$items = CacheControl::fetch_results( $sql, ARRAY_A );

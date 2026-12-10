@@ -3,6 +3,9 @@
 namespace ArloTraining\Importer;
 
 use ArloTraining\Logger;
+use ArloTraining\MaintenanceBudget;
+use ArloTraining\MaintenanceDatabase;
+use ArloTraining\PluginMaintenance;
 use ArloTraining\Utilities;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -45,12 +48,39 @@ class Importer {
 	const IMPORT_TIMEOUT_SECONDS = 90;
 
 	/**
+	 * Task text shown once the snapshot callback is stored and the import waits for the scheduler.
+	 */
+	const SNAPSHOT_CALLBACK_RECEIVED_TASK_TEXT = 'Snapshot callback received; waiting for the scheduler to continue';
+
+	/**
 	 * Minimum number of seconds that must elapse after a successful import
 	 * before another automatic import may start; bypassed entirely for a
 	 * forced manual sync. Independent of, and shorter than, the
 	 * deployment-mode cadence throttle in `Arlo_For_Wordpress::get_sync_interval()`.
 	 */
 	const IMPORT_INTERVAL_MIN_SECONDS = 600; // 10 minutes
+
+	/**
+	 * Newest `arlo_import` rows kept when old import entries are trimmed.
+	 *
+	 * An entry is read only while its import is in flight or just stopped, so this is a small
+	 * tail rather than history: about two days of imports at the default 30-minute cadence.
+	 */
+	const IMPORT_ENTRY_RETENTION_MAX_ROWS = 100;
+
+	/**
+	 * How long past its `expired` time an import entry must be before it can be trimmed.
+	 *
+	 * The scheduler's stalled-task sweep can run well after the entry expires and still reads it
+	 * (see `is_awaiting_snapshot_callback()`), so expiry alone is not enough.
+	 */
+	const IMPORT_ENTRY_PRUNE_GRACE_SECONDS = DAY_IN_SECONDS;
+
+	/** Import entries removed per maintenance batch. */
+	const IMPORT_ENTRY_PRUNE_BATCH_ROWS = 500;
+
+	/** Most batches one maintenance pass runs, whatever time is left. */
+	const IMPORT_ENTRY_PRUNE_MAX_BATCHES = 4;
 
 	/**
 	 * Number of platform-access failures (`arlo_platform_access_failure_count`)
@@ -111,6 +141,13 @@ class Importer {
 	private $state;
 	private $task_id;
 	private $task_deferred = false;
+
+	/**
+	 * Housekeeping coordinator, created on first use.
+	 *
+	 * @var PluginMaintenance|null
+	 */
+	private $maintenance = null;
 
 	/**
 	 * Ordered top-level import pipeline and its task descriptions.
@@ -696,8 +733,8 @@ class Importer {
 		if ( ! $this->should_importer_run( $force ) ) {
 			$this->task_deferred = true;
 			if ( $this->scheduler->update_task_if_active( $this->task_id, 4, 'Import task skipped: import is currently deferred' ) ) {
-				// Run after the terminal skip so chronic backoff still gives log maintenance a chance.
-				Logger::execute_log_maintenance();
+				// Run after the terminal skip so chronic backoff still gives maintenance a chance.
+				$this->run_maintenance();
 			}
 			return false;
 		}
@@ -724,7 +761,8 @@ class Importer {
 			return false;
 		}
 		// Run maintenance only after the initial state write is accepted; rejected stale workers must stay cheap.
-		Logger::execute_log_maintenance();
+		// Only the log is trimmed here: the snapshot request has not been sent yet, so table maintenance waits for a terminal event.
+		$this->run_maintenance( false );
 		// A started import or retry attempt gives rejected callbacks a fresh logging budget.
 		Logger::reset_rejected_callback_throttle();
 
@@ -999,9 +1037,9 @@ class Importer {
 
 				$this->run_post_success_analysis_cleanup();
 
-				// Run after the terminal transition so stale workers cannot trigger cleanup for lost work.
-				Logger::execute_log_maintenance();
 				$this->scheduler->clear_cron();
+				// Run last, after the terminal transition, so stale workers cannot trigger cleanup for lost work.
+				$this->run_maintenance();
 
 				return true;
 			}
@@ -1043,8 +1081,8 @@ class Importer {
 
 				$this->run_post_success_analysis_cleanup();
 
-				Logger::execute_log_maintenance();
 				$this->scheduler->clear_cron();
+				$this->run_maintenance();
 
 				return true;
 			}
@@ -1060,6 +1098,11 @@ class Importer {
 			// Pause the task only after its checkpoint is durable.
 			if ( ! $this->scheduler->update_task_if_active( $this->task_id, 1, $this->get_paused_task_status_text() ) ) {
 				return true;
+			}
+
+			// The callback can be stored between choosing the text above and pausing, when its own text update found the task still running.
+			if ( 'ImportRequest' === $this->current_task ) {
+				$this->note_snapshot_callback_received( $this->task_id );
 			}
 
 			// ImportRequest waits for the platform callback; later subtasks advance immediately.
@@ -1154,8 +1197,8 @@ class Importer {
 				Logger::log( 'Import processing complete; cleanup pending', $this->import_id, null, true );
 				update_option( 'arlo_import_cleanup_pending', $this->get_current_import_id( true ) );
 
-				Logger::execute_log_maintenance();
 				$this->scheduler->clear_cron();
+				$this->run_maintenance();
 				return true;
 			} else {
 				Logger::log( $e->getMessage(), $this->import_id );
@@ -1163,8 +1206,6 @@ class Importer {
 				if ( ! $this->scheduler->update_task_if_active( $this->task_id, 3, 'Import task failed' ) ) {
 					return true;
 				}
-				// Run after the terminal transition so stale workers cannot trigger cleanup for lost work.
-				Logger::execute_log_maintenance();
 				$this->scheduler->clear_cron();
 				if ( $e instanceof \ArloTraining\PlatformAccessHttpException
 					|| $e instanceof \ArloTraining\CallbackTimeoutException ) {
@@ -1181,6 +1222,8 @@ class Importer {
 					delete_option( 'arlo_platform_access_first_failure_at' );
 					delete_option( 'arlo_platform_access_last_failure_at' );
 				}
+				// Run last, after the terminal transition and the failure accounting, so stale workers cannot trigger cleanup for lost work.
+				$this->run_maintenance();
 				return true;
 			}
 		} finally {
@@ -1913,6 +1956,32 @@ class Importer {
 	}
 
 	/**
+	 * Replaces the "waiting on callback" task text once the callback is stored.
+	 *
+	 * The stored entry is read again, so this only says the callback arrived when it did. It writes text only, and
+	 * only while the task is paused, so it cannot revive or move back a task another request has already resumed
+	 * or finished. It runs from both sides of the race between the callback and the end of the ImportRequest step.
+	 *
+	 * @param int|null $task_id Task to update; looked up from the import when omitted.
+	 * @return void
+	 */
+	public function note_snapshot_callback_received( ?int $task_id = null ): void {
+		$import = $this->get_import_entry( $this->import_id, null, 1 );
+		if ( ! is_object( $import ) || empty( $import->callback_json ) ) {
+			return;
+		}
+
+		if ( null === $task_id ) {
+			$task    = $this->scheduler->get_active_task_by_import_id( $this->import_id );
+			$task_id = ! empty( $task[0]->task_id ) ? (int) $task[0]->task_id : null;
+		}
+
+		if ( null !== $task_id ) {
+			$this->scheduler->update_paused_task_text( $task_id, self::SNAPSHOT_CALLBACK_RECEIVED_TASK_TEXT );
+		}
+	}
+
+	/**
 	 * Releases the scheduler process lock and re-triggers the scheduler for the
 	 * next subtask via an immediate, non-blocking loopback.
 	 *
@@ -2036,7 +2105,7 @@ class Importer {
 				if ( ! empty( $task[0]->task_id ) ) {
 					if ( $this->scheduler->update_task_if_active( $task[0]->task_id, 3, 'Import task failed' ) ) {
 						// Run after the terminal transition so stale callbacks cannot trigger cleanup for lost work.
-						Logger::execute_log_maintenance();
+						$this->run_maintenance();
 					}
 				}
 			} else {
@@ -2057,6 +2126,174 @@ class Importer {
 			throw new \Exception( 'Encryption key missing from import entry response' );
 		}
 		return $original_response->Callback->EncryptedResponse->key->k;
+	}
+
+	/**
+	 * Removes old import entries in bounded batches.
+	 *
+	 * Retention is by row count: the newest `$retain_rows` entries are kept, found with a primary-key
+	 * cutoff as the log's maintenance does. Below the cutoff an entry is removed only when it expired more than
+	 * `IMPORT_ENTRY_PRUNE_GRACE_SECONDS` ago and the scheduler does not report its import as in use (a non-terminal task, or
+	 * one that ended moments ago). If the scheduler cannot name those imports, nothing is removed.
+	 *
+	 * Never throws. A failed query ends the pass with a `failed` status; whatever was not removed waits for
+	 * the next call.
+	 *
+	 * @param MaintenanceBudget $budget      Time allowance for this pass.
+	 * @param int               $batch_rows  Entries removed per batch.
+	 * @param int               $retain_rows Newest entries to keep.
+	 * @return array Structured status; see `PluginMaintenance::build_status()`.
+	 */
+	public function prune_expired_import_entries( MaintenanceBudget $budget, int $batch_rows = self::IMPORT_ENTRY_PRUNE_BATCH_ROWS, int $retain_rows = self::IMPORT_ENTRY_RETENTION_MAX_ROWS ): array {
+		$started_at = microtime( true );
+		$batch_rows = max( 1, $batch_rows );
+
+		try {
+			return MaintenanceDatabase::run_quietly(
+				function () use ( $budget, $batch_rows, $retain_rows, $started_at ): array {
+					return $this->prune_import_entry_rows( $budget, $batch_rows, max( 1, $retain_rows ), $started_at );
+				},
+				true
+			);
+		} catch ( \Throwable $e ) {
+			return PluginMaintenance::build_status( 'failed', 'query_failed', $started_at, array( 'error' => $e->getMessage() ) );
+		}
+	}
+
+	/**
+	 * Does the work of prune_expired_import_entries(); database failures are thrown for the caller to report.
+	 *
+	 * @param MaintenanceBudget $budget      Time allowance for this pass.
+	 * @param int               $batch_rows  Entries removed per batch.
+	 * @param int               $retain_rows Newest entries to keep.
+	 * @param float             $started_at  Pass start from microtime( true ).
+	 * @return array Structured status.
+	 * @throws \RuntimeException When a query fails.
+	 */
+	private function prune_import_entry_rows( MaintenanceBudget $budget, int $batch_rows, int $retain_rows, float $started_at ): array {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'arlo_import';
+
+		// The reads before the first batch are not budgeted. A pass that starts with time left always removes
+		// at least one batch, so a slow lookup can never leave the backlog undrained.
+		$may_run_first_batch = ! $budget->is_exhausted();
+
+		$cutoff_id = MaintenanceDatabase::get_var( "SELECT id FROM {$table} ORDER BY id DESC LIMIT 1 OFFSET %d", array( $retain_rows - 1 ) );
+		if ( null === $cutoff_id ) {
+			return PluginMaintenance::build_status( 'cleaned', '', $started_at );
+		}
+		$cutoff_id = (int) $cutoff_id;
+
+		// Read before any delete: if the imports in use cannot be named, nothing is removed.
+		$active_import_ids = $this->scheduler->get_import_ids_in_use();
+		if ( null === $active_import_ids ) {
+			return PluginMaintenance::build_status( 'failed', 'active_imports_unknown', $started_at );
+		}
+
+		$expired_before = gmdate( 'Y-m-d H:i:s', time() - self::IMPORT_ENTRY_PRUNE_GRACE_SECONDS );
+		$guard_sql      = '';
+		$guard_args     = array();
+		if ( array() !== $active_import_ids ) {
+			$guard_sql  = ' AND import_id NOT IN (' . implode( ',', array_fill( 0, count( $active_import_ids ), '%d' ) ) . ')';
+			$guard_args = $active_import_ids;
+		}
+
+		$candidate_args = array_merge( array( $cutoff_id, $expired_before ), $guard_args );
+		$rows_deleted   = 0;
+		$batches        = 0;
+		$last_batch     = 0.0;
+		$exhausted      = false;
+
+		while ( $batches < self::IMPORT_ENTRY_PRUNE_MAX_BATCHES ) {
+			if ( ! ( 0 === $batches && $may_run_first_batch ) && ! $budget->has_time_for( $last_batch ) ) {
+				break;
+			}
+
+			$batch_started = microtime( true );
+			$deleted       = MaintenanceDatabase::execute(
+				"DELETE FROM {$table} WHERE id < %d AND expired < %s{$guard_sql} ORDER BY id ASC LIMIT %d",
+				array_merge( $candidate_args, array( $batch_rows ) )
+			);
+			$rows_deleted += $deleted;
+			++$batches;
+			$last_batch = microtime( true ) - $batch_started;
+
+			if ( $deleted < $batch_rows ) {
+				$exhausted = true;
+				break;
+			}
+		}
+
+		if ( $exhausted ) {
+			return PluginMaintenance::build_status(
+				'cleaned',
+				'',
+				$started_at,
+				array(
+					'rows_deleted' => $rows_deleted,
+					'batches'      => $batches,
+				)
+			);
+		}
+
+		// Out of batches or time: report the backlog without probing again once the budget is spent.
+		$has_backlog = true;
+		if ( $budget->has_time_for( 0.0 ) ) {
+			$has_backlog = null !== MaintenanceDatabase::get_var( "SELECT id FROM {$table} WHERE id < %d AND expired < %s{$guard_sql} ORDER BY id ASC LIMIT 1", $candidate_args );
+		}
+
+		return PluginMaintenance::build_status(
+			$has_backlog ? 'partial' : 'cleaned',
+			$has_backlog ? ( $budget->is_exhausted() ? 'time_budget_exceeded' : 'retention_backlog' ) : '',
+			$started_at,
+			array(
+				'rows_deleted'          => $rows_deleted,
+				'batches'               => $batches,
+				'has_backlog_remaining' => $has_backlog,
+			)
+		);
+	}
+
+	/**
+	 * Runs plugin housekeeping without ever affecting the import.
+	 *
+	 * Called after a lifecycle event has finished its own work, so a slow or failing pass can only
+	 * delay the end of the request, never change an import's outcome.
+	 *
+	 * @param bool $include_tables False to run only the log step.
+	 * @return void
+	 */
+	private function run_maintenance( bool $include_tables = true ): void {
+		try {
+			$this->get_maintenance()->run( $this->environment->get_remaining_seconds(), $include_tables );
+		} catch ( \Throwable $e ) {
+			// Housekeeping is best effort: whatever failed is left for the next lifecycle event.
+			unset( $e );
+		}
+	}
+
+	/**
+	 * Sets the maintenance coordinator this importer runs at lifecycle events.
+	 *
+	 * @param PluginMaintenance $maintenance Coordinator to use.
+	 * @return void
+	 */
+	public function set_maintenance( PluginMaintenance $maintenance ): void {
+		$this->maintenance = $maintenance;
+	}
+
+	/**
+	 * Returns the maintenance coordinator, creating it on first use.
+	 *
+	 * @return PluginMaintenance
+	 */
+	protected function get_maintenance(): PluginMaintenance {
+		if ( is_null( $this->maintenance ) ) {
+			$this->maintenance = PluginMaintenance::create( $this->scheduler, $this );
+		}
+
+		return $this->maintenance;
 	}
 
 	/**
@@ -2320,8 +2557,13 @@ class Importer {
 			return '';
 		}
 
+		$import = $this->get_import_entry( $this->import_id, null, 1 );
+		// The callback can land before this step has paused, so the stored entry decides which text is true.
+		if ( is_object( $import ) && ! empty( $import->callback_json ) ) {
+			return self::SNAPSHOT_CALLBACK_RECEIVED_TASK_TEXT;
+		}
+
 		$message = 'Waiting on import snapshot callback';
-		$import  = $this->get_import_entry( $this->import_id, null, 1 );
 		$host    = $this->get_import_platform_hostname( $import );
 
 		if ( $host !== '' ) {

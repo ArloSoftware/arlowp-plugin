@@ -126,8 +126,8 @@ class ThemeManager {
 		$settings_object->order = ( ! empty( $settings_object->order ) && is_numeric( $settings_object->order ) ? $settings_object->order : 1000000 );
 		$settings_object->url   = $theme_url;
 
-		$stylesheets = glob( $theme_dir . '/css/*.{css,CSS}', GLOB_BRACE );
-		$javascripts = glob( $theme_dir . '/js/*.{js,JS}', GLOB_BRACE );
+		$stylesheets = $this->list_theme_assets( $theme_dir . '/css', 'css' );
+		$javascripts = $this->list_theme_assets( $theme_dir . '/js', 'js' );
 
 		$settings_object->internalResources              = new \stdClass();
 		$settings_object->internalResources->stylesheets = array_map(
@@ -145,6 +145,29 @@ class ThemeManager {
 		);
 
 		return $settings_object;
+	}
+
+	/**
+	 * Lists a theme's asset files with a lower-case extension first, then an upper-case one, each in name order.
+	 *
+	 * GLOB_BRACE would do this in one call, but it is not defined on every PHP build (for example musl).
+	 * Case-insensitive file systems return the same files for both patterns, so duplicates are dropped.
+	 *
+	 * @param string $directory Absolute directory holding the assets.
+	 * @param string $extension Lower-case extension without the dot.
+	 * @return string[]
+	 */
+	private function list_theme_assets( $directory, $extension ) {
+		$files = [];
+
+		foreach ( [ $extension, strtoupper( $extension ) ] as $variant ) {
+			$matches = glob( $directory . '/*.' . $variant );
+			if ( is_array( $matches ) ) {
+				$files = array_merge( $files, $matches );
+			}
+		}
+
+		return array_values( array_unique( $files ) );
 	}
 
 	private function resolve_theme_json_path( $theme_id, $theme_json = null ) {

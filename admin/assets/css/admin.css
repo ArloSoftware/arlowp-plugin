@@ -1107,6 +1107,28 @@ table.arlo-welcome td.logo {
 	width: 80px;
 }
 
+#arlo-self-request-result .arlo-self-request-verdict {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 12px 0;
+}
+
+#arlo-self-request-result .arlo-self-request-details {
+	box-sizing: border-box;
+	max-width: 720px;
+	margin: 0 0 16px;
+	padding: 12px 16px;
+	border: 1px solid #dcdcde;
+	background: #fff;
+}
+
+#arlo-self-request-result .arlo-self-request-details pre {
+	margin: 0 0 12px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 .arlo-timezone-checks-table th:not(:first-child),
 .arlo-timezone-checks-table td:not(:first-child) {
 	padding-right: 16px;
@@ -1560,4 +1582,41 @@ a.arlo-filter-section-toggle h2 {
 
 .arlo-powered-by-setting em {
 	white-space: nowrap;
+}
+
+/* The limit and the status only matter while the Kinsta cache clear is on. Browsers without :has() keep showing them. */
+.arlo-kinsta-cache-purge:has(#arlo_kinsta_cache_purge:not(:checked)) .arlo-kinsta-throttle,
+.arlo-kinsta-cache-purge:has(#arlo_kinsta_cache_purge:not(:checked)) .arlo-kinsta-status {
+	display: none;
+}
+
+/* Keeps each checkbox's help text in line with its label, as for the Powered by Arlo setting. */
+.arlo-kinsta-cache-purge {
+	max-width: 40em;
+}
+
+.arlo-kinsta-cache-purge .arlo-kinsta-label {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+}
+
+.arlo-kinsta-cache-purge .arlo-kinsta-label input[type="checkbox"] {
+	flex: 0 0 auto;
+	margin: 0;
+}
+
+.arlo-kinsta-throttle {
+	margin-top: 1em;
+}
+
+.arlo-kinsta-throttle-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5em;
+}
+
+.arlo-kinsta-cache-purge .arlo-kinsta-detail {
+	margin-left: calc(1rem + 0.5em);
 }
