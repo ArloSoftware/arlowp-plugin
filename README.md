@@ -68,6 +68,17 @@ The GitHub Actions workflow files must be present on the default `master` branch
 
 Do not manually create or publish the GitHub Release before running the workflow.
 
+### WordPress.org directory assets
+
+The icons, banners and screenshots on the WordPress.org plugin page live in the SVN `/assets` directory, outside `trunk` and `tags`, so they belong to no plugin version.
+
+- `.wordpress-org/` is the source of those assets. `.gitattributes` marks it `export-ignore`, so it is never included in the plugin package, SVN `trunk`, SVN tags, the GitHub Release archive or the Plugin Check package. This line must stay in `.gitattributes`.
+- Release deploys also sync `.wordpress-org/` to SVN `/assets` and delete any live asset that is missing from the folder. The folder must therefore always be the complete set of assets. Before the first release that contains it, confirm it matches the live assets exactly.
+- For asset-only changes, run **Update WordPress.org Assets** from the default branch. It validates the file names, file types and size limits, syncs only SVN `/assets`, and sets `svn:mime-type` so images display instead of downloading. Run it with `dry_run` enabled first and review the summary. If files would be deleted, it lists them and fails unless `confirm_deletions` is set to the exact number listed. Because SVN is a release repository, batch asset changes rather than committing small edits.
+- Screenshot captions come from `readme.txt` (`== Screenshots ==`, matched by number), so a changed screenshot count or caption needs a release.
+- Asset file names, formats and size limits are defined by the [WordPress.org plugin assets guide](https://developer.wordpress.org/plugins/wordpress-org/plugin-assets/). An optional Playground blueprint belongs at `.wordpress-org/blueprints/blueprint.json`.
+- **Recover WordPress.org Release** does not update assets, and **Revert WordPress.org Release** does not revert them.
+
 ### Recovery
 
 - Run **Recover WordPress.org Release** after a partial failure. Enter the Git tag version, for example `v5.1.0`, then choose the recovery mode:
