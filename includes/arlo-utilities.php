@@ -318,6 +318,25 @@ class Utilities {
 		return null;
 	}
 
+	/**
+	 * Returns the page number of a next-batch request, or null for a normal page request.
+	 *
+	 * Theme Z asks for the next batch of a category with `pagefor=event` and `epage=N` on the address of the page the
+	 * visitor is on. Both must be present. A page number that is not a number is read as the first batch, as the
+	 * template reads it, so it is still a next-batch request.
+	 *
+	 * @return int|null The requested batch, at least 1, or null when the request is not a next-batch request.
+	 */
+	public static function get_requested_event_page_number(): ?int {
+		if ( 'event' !== self::filter_string_polyfill( INPUT_GET, 'pagefor' ) ) {
+			return null;
+		}
+
+		$page_number = self::get_int_request_parameter( 'epage' );
+
+		return null === $page_number ? null : max( 1, $page_number );
+	}
+
 	public static function get_att_string( $name, $atts = [] ) {
 		$string_parameter = self::get_sanitized_request_parameter( 'arlo-' . $name );
 		return ! empty( $string_parameter ) || $string_parameter == "0" ? $string_parameter : ( is_array( $atts ) && array_key_exists( $name, $atts ) ? $atts[ $name ] : '' );

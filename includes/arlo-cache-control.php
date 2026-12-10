@@ -16,6 +16,12 @@ class CacheControl {
 	const GROUP_MESSAGES            = 'ArloMessages';           //For messages
 	const UPCOMING_WIDGET_CACHE_KEY = 'arlo-for-wordpress-upcoming-widget';
 
+	/** Context for a purge requested because an import made new data live. */
+	const PURGE_CONTEXT_IMPORT = 'import';
+
+	/** Context for a purge requested because a delta changed Event availability. */
+	const PURGE_CONTEXT_AVAILABILITY = 'availability';
+
 	// Best-effort page-cache purge hooks exposed by some caching plugins.
 	// These do not manage the WP object cache groups handled elsewhere in this class.
 	private static $page_cache_purge_functions = [
@@ -89,6 +95,77 @@ class CacheControl {
 		}
 
 		return $cache_data['data'];
+	}
+
+	/**
+	 * Store several values in one cache group.
+	 *
+	 * Applies the same versioning and default TTL as cache_set().
+	 *
+	 * @param array<string, mixed> $items  Values to cache, keyed by cache key.
+	 * @param string               $group  Cache group.
+	 * @param int|null             $expire Cache expiration in seconds.
+	 * @return void
+	 */
+	public static function cache_set_multiple( array $items, $group = self::GROUP_PRIMARY_OBJECTS, $expire = null ) {
+		if ( empty( $items ) ) {
+			return;
+		}
+
+		if ( is_null( $expire ) ) {
+			$expire = self::get_group_cache_time( $group );
+		}
+
+		if ( ! self::supportsGroupFlush() ) {
+			$version = self::get_group_version( $group );
+			$now     = time();
+
+			foreach ( $items as $key => $data ) {
+				$items[ $key ] = [
+					'data'      => $data,
+					'version'   => $version,
+					'timestamp' => $now,
+				];
+			}
+		}
+
+		wp_cache_set_multiple( $items, $group, $expire );
+	}
+
+	/**
+	 * Read several values from one cache group with a single backend request where supported.
+	 *
+	 * Applies the same group-version check as cache_get().
+	 *
+	 * @param string[] $keys  Cache keys.
+	 * @param string   $group Cache group.
+	 * @return array<string, mixed> Cached value, or false on a miss, for every requested key.
+	 */
+	public static function cache_get_multiple( array $keys, $group = self::GROUP_PRIMARY_OBJECTS ) {
+		if ( empty( $keys ) ) {
+			return [];
+		}
+
+		$entries = wp_cache_get_multiple( $keys, $group );
+		$result  = [];
+
+		if ( self::supportsGroupFlush() ) {
+			foreach ( $keys as $key ) {
+				// A stored null is a hit, as for cache_get(); only an absent key is a miss.
+				$result[ $key ] = array_key_exists( $key, $entries ) ? $entries[ $key ] : false;
+			}
+
+			return $result;
+		}
+
+		$current_version = self::get_group_version( $group );
+
+		foreach ( $keys as $key ) {
+			$entry          = $entries[ $key ] ?? false;
+			$result[ $key ] = ( is_array( $entry ) && isset( $entry['version'] ) && $entry['version'] === $current_version ) ? $entry['data'] : false;
+		}
+
+		return $result;
 	}
 
 	/**
@@ -248,13 +325,52 @@ class CacheControl {
 	 * This does not clear CacheControl's object-cache groups. Group invalidation
 	 * is handled by cache_delete() and, when available, wp_cache_flush_group().
 	 *
+	 * Fires arlo_page_cache_purge_requested first, so a host-specific integration can request its own purge. The announcement
+	 * comes before the page-cache plugins because a listener may only record durable intent, such as a scheduled cron
+	 * event, which a slow or failing third-party purge must not be able to lose. Callers that know why the purge is
+	 * needed pass a PURGE_CONTEXT_* value; a call without one does not describe an import.
+	 *
+	 * Neither the announcement nor any page-cache plugin may stop the others or the caller: a failure in one is logged
+	 * as a diagnostic and the rest still run.
+	 *
+	 * @param string $context Why the purge is requested, or an empty string when it is not an import.
 	 * @return void
 	 */
-	public static function Clear() {
-		foreach ( self::$page_cache_purge_functions as $purgeFunction ) {
-			if ( function_exists( $purgeFunction ) ) {
-				$purgeFunction();
+	public static function Clear( $context = '' ) {
+		try {
+			/**
+			 * Fires when the plugin asks page caches to purge.
+			 *
+			 * @param string $context One of the CacheControl::PURGE_CONTEXT_* values, or an empty string.
+			 */
+			do_action( 'arlo_page_cache_purge_requested', (string) $context );
+		} catch ( \Throwable $exception ) {
+			self::log_page_cache_purge_failure( 'arlo_page_cache_purge_requested', $exception );
+		}
+
+		foreach ( self::$page_cache_purge_functions as $purge_function ) {
+			if ( function_exists( $purge_function ) ) {
+				try {
+					$purge_function();
+				} catch ( \Throwable $exception ) {
+					self::log_page_cache_purge_failure( $purge_function, $exception );
+				}
 			}
+		}
+	}
+
+	/**
+	 * Records that a page-cache purge step failed, without letting a logging failure escape.
+	 *
+	 * @param string     $source    The purge function or action that failed.
+	 * @param \Throwable $exception What went wrong.
+	 * @return void
+	 */
+	private static function log_page_cache_purge_failure( $source, \Throwable $exception ) {
+		try {
+			Logger::log_diagnostic( Logger::DIAGNOSTIC_VERBOSITY_DEBUG, 'Page cache purge failed [source=' . $source . '; exception=' . get_class( $exception ) . '; message=' . $exception->getMessage() . '].' );
+		} catch ( \Throwable $logging_failure ) {
+			return;
 		}
 	}
 

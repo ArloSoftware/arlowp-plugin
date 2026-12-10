@@ -187,4 +187,16 @@ class DeltaFragmentLimitException extends \Exception {}
  *   later is ignored.
  */
 class CallbackTimeoutException extends \Exception {}
+
+/**
+ * A fact about this site's place on the network could not be found: a host name that does not resolve, or a web
+ * server that does not report its own address.
+ *
+ * Remarks:
+ * - Thrown by `NetworkEnvironment`. These lookups only ever add support detail, so callers catch it and say what
+ *   is unknown instead of failing.
+ * - Bad input, such as an empty host name, is an `\InvalidArgumentException` instead: that is the caller's mistake,
+ *   not something about the environment.
+ */
+class NetworkLookupException extends \Exception {}
 // phpcs:enable WordPress.Files.FileName.InvalidClassFileName, Generic.Files.OneObjectStructurePerFile.MultipleFound

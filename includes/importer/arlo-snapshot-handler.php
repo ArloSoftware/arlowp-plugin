@@ -200,6 +200,7 @@ class SnapshotHandler {
 					'callback_json' => wp_json_encode( $snapshot_response ),
 				]
 			);
+			$this->importer->note_snapshot_callback_received();
 			$this->importer->kick_off_scheduler();
 		} elseif ( ! empty( $snapshot_response->Error ) ) {
 			$error = $snapshot_response->Error;

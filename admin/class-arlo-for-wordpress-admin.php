@@ -284,6 +284,22 @@ document.addEventListener('DOMContentLoaded', function () {
 				'goTo'         => __( '(moves the cursor there in the editor)', 'arlo-training-and-event-management-system' ),
 			]
 		);
+		wp_enqueue_script( $this->plugin_slug . '-self-request', plugins_url( 'assets/js/scheduler-self-request.js', __FILE__ ), [], VersionHandler::VERSION, true );
+		wp_localize_script(
+			$this->plugin_slug . '-self-request',
+			'arloSelfRequest',
+			[
+				'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+				'nonce'   => wp_create_nonce( 'arlo_self_request_test' ),
+				'testing' => __( 'Testing...', 'arlo-training-and-event-management-system' ),
+				'failed'  => __( 'The test could not be completed. Please try again.', 'arlo-training-and-event-management-system' ),
+				'tooSoon' => __( 'Please wait a few seconds before testing again.', 'arlo-training-and-event-management-system' ),
+				'passed'  => __( 'Passed', 'arlo-training-and-event-management-system' ),
+				'failure' => __( 'Failed', 'arlo-training-and-event-management-system' ),
+				'copy'    => __( 'Copy details', 'arlo-training-and-event-management-system' ),
+				'copied'  => __( 'Copied', 'arlo-training-and-event-management-system' ),
+			]
+		);
 	}
 
 	/**

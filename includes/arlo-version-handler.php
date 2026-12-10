@@ -2,6 +2,7 @@
 
 namespace ArloTraining;
 
+use ArloTraining\Hosts\KinstaCachePurge;
 use ArloTraining\Utilities;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -16,24 +17,27 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 #[\AllowDynamicProperties]
 class VersionHandler {
-	const VERSION                                     = '5.2.2';
+	const VERSION                                     = '5.3.0';
 	private const PRE_VERSION_5_2_0_REGION_MAX_LENGTH = 5;
 
 	private $message_handler;
 	private $plugin;
+	private $kinsta_cache_purge;
 	private $refresh_import_after_update = false;
 
 	/**
 	 * Creates the version handler used by the plugin singleton.
 	 *
-	 * @param mixed $message_handler Message handler dependency used by legacy migrations.
-	 * @param mixed $plugin          Plugin singleton exposing schema/settings helpers.
-	 * @param mixed $theme_manager   Theme manager dependency used by legacy template migrations.
+	 * @param mixed                   $message_handler    Message handler dependency used by legacy migrations.
+	 * @param mixed                   $plugin             Plugin singleton exposing schema/settings helpers.
+	 * @param mixed                   $theme_manager      Theme manager dependency used by legacy template migrations.
+	 * @param KinstaCachePurge|null   $kinsta_cache_purge Detects the Kinsta MU plugin for the 5.3.0 step. Defaults to the one that reads the site's constants.
 	 */
-	public function __construct( $message_handler, $plugin, $theme_manager ) {
-		$this->message_handler = $message_handler;
-		$this->plugin          = $plugin;
-		$this->theme_manager   = $theme_manager;
+	public function __construct( $message_handler, $plugin, $theme_manager, ?KinstaCachePurge $kinsta_cache_purge = null ) {
+		$this->message_handler    = $message_handler;
+		$this->plugin             = $plugin;
+		$this->theme_manager      = $theme_manager;
+		$this->kinsta_cache_purge = $kinsta_cache_purge;
 	}
 
 	/**
@@ -182,6 +186,10 @@ class VersionHandler {
 
 		if ( version_compare( $old_version, '5.2.0' ) < 0 ) {
 			$this->do_update( '5.2.0' );
+		}
+
+		if ( version_compare( $old_version, '5.3.0' ) < 0 ) {
+			$this->do_update( '5.3.0' );
 		}
 
 		// Queue refresh imports only after every version-specific update has run,
@@ -1002,7 +1010,7 @@ class VersionHandler {
 				$settings = get_option( 'arlo_settings' );
 				if ( is_array( $settings ) && ! isset( $settings['deployment_mode'] ) ) {
 					$settings['deployment_mode'] = \Arlo_For_Wordpress::get_deployment_mode_default( $settings['platform_name'] ?? '' );
-					// A plain update_option() would run the settings form sanitizer, which turns a stored '0' checkbox value into '1'.
+					// A plain update_option() would run the settings form sanitizer and the settings saved callbacks, which assume a posted form.
 					SettingsPersistence::write_as_system( $settings );
 				}
 				break;
@@ -1019,7 +1027,86 @@ class VersionHandler {
 
 				break;
 
+			case '5.3.0':
+				$this->keep_kinsta_cache_purge_off_for_existing_site();
+				$this->store_sync_setting_defaults();
+				break;
+
 		}
+	}
+
+	/**
+	 * Stores the healthchecks and automatic synchronization settings as on where they were never stored.
+	 *
+	 * A missing key reads as on, but a plain settings write turns it off. Healthchecks that are off on the demo platform are
+	 * turned back on, since that value can only have come from this. Any other stored off value is kept as a deliberate choice.
+	 *
+	 * @return void
+	 */
+	private function store_sync_setting_defaults(): void {
+		$settings = get_option( 'arlo_settings', [] );
+		if ( ! is_array( $settings ) || array() === $settings ) {
+			return;
+		}
+
+		$changed = false;
+		foreach ( \Arlo_For_Wordpress::SYNC_SETTINGS_ON_BY_DEFAULT as $key ) {
+			if ( ! array_key_exists( $key, $settings ) ) {
+				$settings[ $key ] = '1';
+				$changed          = true;
+			}
+		}
+
+		$platform_name = $settings['platform_name'] ?? '';
+		if ( '0' === $settings[ \Arlo_For_Wordpress::HEALTHCHECKS_SETTING ] && is_string( $platform_name ) && \Arlo_For_Wordpress::DEFAULT_PLATFORM === strtolower( $platform_name ) ) {
+			$settings[ \Arlo_For_Wordpress::HEALTHCHECKS_SETTING ] = '1';
+			$changed = true;
+		}
+
+		if ( $changed ) {
+			// A plain update_option() would run the settings form sanitizer and the settings saved callbacks, which assume a posted form.
+			SettingsPersistence::write_as_system( $settings );
+		}
+	}
+
+	/**
+	 * Keeps the Kinsta cache clear off on a Kinsta site that already had the plugin, and tells the administrator once.
+	 *
+	 * A site with no stored choice has the clear on, so an upgrade would otherwise start clearing every cached page and the
+	 * object cache after each import without anyone asking. A new install runs no upgrade steps, so it keeps the default.
+	 * A site that has no platform configured yet, even if activation stored default settings, behaves like a new install and is left
+	 * alone, as is a site that has already made a choice.
+	 *
+	 * @return void
+	 */
+	private function keep_kinsta_cache_purge_off_for_existing_site(): void {
+		$kinsta = $this->kinsta_cache_purge ?? new KinstaCachePurge();
+		if ( null === $kinsta->get_mu_version() ) {
+			return;
+		}
+
+		$settings = get_option( 'arlo_settings', [] );
+		if ( ! is_array( $settings ) || ! \Arlo_For_Wordpress::has_configured_platform( $settings ) || array_key_exists( KinstaCachePurge::SETTING_ENABLED, $settings ) ) {
+			return;
+		}
+
+		$settings[ KinstaCachePurge::SETTING_ENABLED ] = '0';
+		// A plain update_option() would run the settings form sanitizer and the settings saved callbacks, which assume a posted form.
+		if ( ! SettingsPersistence::write_as_system( $settings ) ) {
+			return;
+		}
+
+		$settings_link = '<a href="' . esc_url( admin_url( 'admin.php?page=arlo-for-wordpress#misc' ) ) . '">' . esc_html__( 'Arlo > Settings > Misc', 'arlo-training-and-event-management-system' ) . '</a>';
+		$this->message_handler->set_message(
+			'information',
+			__( 'Kinsta cache clearing is available', 'arlo-training-and-event-management-system' ),
+			'<p>' . sprintf(
+				/* translators: %s: link to the Misc settings tab */
+				esc_html__( 'Arlo can now ask Kinsta to clear its cached pages after each import, so visitors see current events and availability. It is off for your site, so nothing changes when you upgrade. To turn it on, go to %s.', 'arlo-training-and-event-management-system' ),
+				$settings_link // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built above from esc_url() and esc_html__().
+			) . '</p>',
+			false
+		);
 	}
 
 	/**
@@ -1061,7 +1148,7 @@ class VersionHandler {
 
 		if ( is_array( $settings ) && array_key_exists( 'arlo_send_data', $settings ) ) {
 			unset( $settings['arlo_send_data'] );
-			// A plain update_option() would run the settings form sanitizer, which turns a stored '0' checkbox value into '1'.
+			// A plain update_option() would run the settings form sanitizer and the settings saved callbacks, which assume a posted form.
 			SettingsPersistence::write_as_system( $settings );
 		}
 	}

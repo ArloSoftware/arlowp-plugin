@@ -190,55 +190,54 @@ class Events {
 		return $output;
 	}
 
+	/**
+	 * Renders the list template once for each event of the current event template.
+	 *
+	 * @param string     $content        List item template.
+	 * @param array      $atts           Shortcode attributes: `show` (rows before the hidden "show more" list) and `within_ul`.
+	 * @param string     $shortcode_name Shortcode tag.
+	 * @param int|string $import_id      Active import id.
+	 * @return string Rendered rows, or an empty string when the template has no events.
+	 */
 	private static function shortcode_event_list_item( $content = '', $atts = [], $shortcode_name = '', $import_id = '' ) {
 		global $post, $wpdb;
 		$sql = self::generate_events_list_sql( $atts, $import_id );
 
 		$items = CacheControl::fetch_results( $sql, ARRAY_A );
 
-		extract(
-			shortcode_atts(
-				array(
-					'show'      => '',
-					'within_ul' => 'true',
-				),
-				$atts,
-				$shortcode_name,
-				$import_id
-			)
+		$list_atts = shortcode_atts(
+			array(
+				'show'      => '',
+				'within_ul' => 'true',
+			),
+			$atts,
+			$shortcode_name,
+			$import_id
 		);
-		$within_ul = filter_var( $within_ul, FILTER_VALIDATE_BOOLEAN );
+		$show      = $list_atts['show'];
+		$within_ul = filter_var( $list_atts['within_ul'], FILTER_VALIDATE_BOOLEAN );
 
 		$output = '';
 
 		if ( is_array( $items ) && count( $items ) ) {
 			unset( $GLOBALS['arlo_no_event'] );
-			foreach ( $items as $key => $item ) {
 
-				$GLOBALS['arlo_event_list_item'] = $item;
-
-				if ( strpos( $content, '[arlo_venue_' ) !== false ) {
-					$conditions = array(
-						'id' => $item['v_id'],
-					);
-
-					$GLOBALS['arlo_venue_list_item'] = \ArloTraining\Entities\Venues::get( $conditions, null, null, $import_id );
+			// Load the sessions and presenters of every listed event in a few batched queries, rather than a set of
+			// queries per event, and publish them to the session and presenter shortcodes for the duration of the render.
+			$output .= EventRowBatch::with_rows(
+				$items,
+				$import_id,
+				\Arlo_For_Wordpress::get_region_parameter(),
+				strpos( $content, '[arlo_event_session_list_item' ) !== false,
+				strpos( $content, '[arlo_event_presenters' ) !== false,
+				function () use ( $items, $content, $show, $within_ul, $import_id ) {
+					return self::generate_event_list_rows_html( $items, $content, $show, $within_ul, $import_id );
 				}
+			);
 
-				if ( ! empty( $show ) && $key == $show ) {
-					if ( $within_ul ) {
-						$output .= "</ul>"; }
-					$output .= '<ul class="arlo-list arlo-show-more-hidden events">';
-					if ( ! $within_ul ) {
-						$output .= "</ul>"; }
-				}
-
-				$output .= do_shortcode( $content );
-
-				unset( $GLOBALS['arlo_venue_list_item'] );
-			}
 			if ( $within_ul ) {
-				$output .= "</ul>"; }
+				$output .= '</ul>';
+			}
 
 			$arlo_event_id = \ArloTraining\Utilities::get_sanitized_request_parameter( 'arlo-event-id' );
 			if ( ! empty( $arlo_event_id ) ) {
@@ -250,6 +249,54 @@ class Events {
                             </a>
                     </div>";
 			}
+		}
+
+		return $output;
+	}
+
+	/**
+	 * Renders the list template once for each event row.
+	 *
+	 * @param array  $items     Event rows of the list.
+	 * @param string $content   List item template.
+	 * @param mixed  $show      Number of rows shown before the hidden "show more" list begins, or an empty value.
+	 * @param bool   $within_ul Whether the template rows are list items.
+	 * @param mixed  $import_id Active import id.
+	 * @return string
+	 */
+	private static function generate_event_list_rows_html( array $items, $content, $show, bool $within_ul, $import_id ): string {
+		$output = '';
+
+		// Index of the first row that goes into the hidden "show more" list. Zero or a value that is not a whole number hides nothing.
+		$show_after = is_numeric( $show ) && (float) $show === (float) (int) $show ? (int) $show : 0;
+
+		foreach ( $items as $key => $item ) {
+
+			$GLOBALS['arlo_event_list_item'] = $item;
+
+			if ( strpos( $content, '[arlo_venue_' ) !== false ) {
+				$conditions = array(
+					'id' => $item['v_id'],
+				);
+
+				$GLOBALS['arlo_venue_list_item'] = \ArloTraining\Entities\Venues::get( $conditions, null, null, $import_id );
+			}
+
+			if ( $show_after && $key === $show_after ) {
+				if ( $within_ul ) {
+					$output .= '</ul>';
+				}
+
+				$output .= '<ul class="arlo-list arlo-show-more-hidden events">';
+
+				if ( ! $within_ul ) {
+					$output .= '</ul>';
+				}
+			}
+
+			$output .= do_shortcode( $content );
+
+			unset( $GLOBALS['arlo_venue_list_item'] );
 		}
 
 		return $output;
@@ -595,6 +642,15 @@ class Events {
 		return Shortcodes::advertised_offers( $id, 'e_id', $import_id, $GLOBALS['arlo_event_list_item']['e_is_taxexempt'] );
 	}
 
+	/**
+	 * Renders the presenters of the current event or session.
+	 *
+	 * @param string     $content        Unused.
+	 * @param array      $atts           Shortcode attributes: `layout` (`list` for a list) and `link` (`permalink`, `viewuri`, `false` or a URL).
+	 * @param string     $shortcode_name Shortcode tag.
+	 * @param int|string $import_id      Active import id.
+	 * @return string Presenter names, linked unless `link` is `false`.
+	 */
 	private static function shortcode_event_presenters( $content = '', $atts = [], $shortcode_name = '', $import_id = '' ) {
 
 		// merge and extract attributes
@@ -617,7 +673,12 @@ class Events {
 		}
 
 		$e_id  = $id = isset( $GLOBALS['arlo_event_session_list_item']['e_id'] ) ? $GLOBALS['arlo_event_session_list_item']['e_id'] : $GLOBALS['arlo_event_list_item']['e_id'];
-		$items = \ArloTraining\Entities\Presenters::get( [ 'e_id' => $e_id ], null, null, $import_id );
+		// Use the rows loaded for the surrounding event list when there are any; otherwise query for them.
+		$items = EventRowBatch::get_presenters_for( $e_id, $import_id );
+
+		if ( null === $items ) {
+			$items = \ArloTraining\Entities\Presenters::get( [ 'e_id' => $e_id ], null, null, $import_id );
+		}
 
 		$presenters = array();
 
@@ -681,14 +742,23 @@ class Events {
 		return $output;
 	}
 
+	/**
+	 * Renders the template once for each session of the current event.
+	 *
+	 * @param string     $content        Session template; `{%index%}` is replaced with the session number.
+	 * @param array      $atts           Shortcode attributes: `label`, `header` and `layout` (`tooltip`, `popup` or `none`).
+	 * @param string     $shortcode_name Shortcode tag.
+	 * @param int|string $import_id      Active import id.
+	 * @return string Rendered sessions, or an empty string when the event has none.
+	 */
 	private static function shortcode_event_session_list_item( $content = '', $atts = [], $shortcode_name = '', $import_id = '' ) {
 		if ( ! isset( $GLOBALS['arlo_event_list_item']['e_arlo_id'] ) ) {
 			return '';
 		}
-		global $post, $wpdb;
+		global $post;
 
 		$arlo_region = \Arlo_For_Wordpress::get_region_parameter();
-		$output      = $where = '';
+		$output      = '';
 
 		extract(
 			shortcode_atts(
@@ -703,46 +773,13 @@ class Events {
 			)
 		);
 
-		$parameters[] = $GLOBALS['arlo_event_list_item']['e_arlo_id'];
-		$parameters[] = $import_id;
+		// Use the rows loaded for the surrounding event list when there are any; otherwise query for them.
+		$items = EventRowBatch::get_sessions_for( $GLOBALS['arlo_event_list_item']['e_arlo_id'], $import_id, $arlo_region );
 
-		if ( ! empty( $arlo_region ) ) {
-			$where        = ' AND e_region = %s';
-			$parameters[] = $arlo_region;
+		if ( null === $items ) {
+			$items = self::fetch_event_sessions( $GLOBALS['arlo_event_list_item']['e_arlo_id'], $import_id, $arlo_region );
 		}
 
-		$sql_sessions = "
-            SELECT
-                e_name,
-                e_id,
-                e_arlo_id,
-                e_locationname,
-                e_locationvisible,
-                e_startdatetime,
-                e_finishdatetime,
-                e_startdatetimeoffset,
-                e_finishdatetimeoffset,
-                e_starttimezoneabbr,
-                e_finishtimezoneabbr,
-                e_isonline,
-                e_timezone_id,
-                e_sessiondescription,
-                e_summary,
-                e_isfull,
-                0 AS v_id
-            FROM
-                {$wpdb->prefix}arlo_events
-            WHERE
-                e_parent_arlo_id = %d
-            AND
-                import_id = %d
-                {$where}
-            ORDER BY
-                e_startdatetime";
-        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The SQL statement is dynamically constructed and parameters are prepared here.
-		$sql = $wpdb->prepare( $sql_sessions, $parameters );
-
-		$items = CacheControl::fetch_results( $sql, ARRAY_A );
 		if ( is_array( $items ) && count( $items ) ) {
 			$open     = '';
 			$close    = '';
@@ -799,6 +836,63 @@ class Events {
 		}
 
 		return $output;
+	}
+
+	/**
+	 * Queries the sessions of one event, for a session list that was not loaded with its event list.
+	 *
+	 * @param int|string $e_arlo_id   Parent event e_arlo_id.
+	 * @param int|string $import_id   Active import id.
+	 * @param string     $arlo_region Active region code, or an empty string.
+	 * @return array|null Session rows, or null when the query failed.
+	 */
+	private static function fetch_event_sessions( $e_arlo_id, $import_id, string $arlo_region ): ?array {
+		global $wpdb;
+
+		$where      = '';
+		$parameters = [ $e_arlo_id, $import_id ];
+
+		if ( ! empty( $arlo_region ) ) {
+			$where        = ' AND e_region = %s';
+			$parameters[] = $arlo_region;
+		}
+
+		$sql_sessions = "
+			SELECT
+				e_name,
+				e_id,
+				e_arlo_id,
+				e_locationname,
+				e_locationvisible,
+				e_startdatetime,
+				e_finishdatetime,
+				e_startdatetimeoffset,
+				e_finishdatetimeoffset,
+				e_starttimezoneabbr,
+				e_finishtimezoneabbr,
+				e_isonline,
+				e_timezone_id,
+				e_sessiondescription,
+				e_summary,
+				e_isfull,
+				0 AS v_id
+			FROM
+				{$wpdb->prefix}arlo_events
+			WHERE
+				e_parent_arlo_id = %d
+			AND
+				import_id = %d
+				{$where}
+			ORDER BY
+				e_startdatetime";
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The SQL statement is dynamically constructed and parameters are prepared here.
+		$sql = $wpdb->prepare( $sql_sessions, $parameters );
+
+		// Some persistent object caches return a cached empty result as a non-array value.
+		$items = CacheControl::fetch_results( $sql, ARRAY_A );
+
+		return is_array( $items ) ? $items : null;
 	}
 
 	private static function shortcode_event_duration( $content = '', $atts = [], $shortcode_name = '', $import_id = '' ) {

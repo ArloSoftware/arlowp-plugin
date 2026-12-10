@@ -194,7 +194,7 @@ class Finish extends AbstractImportStep {
 		update_option( 'arlo_import_cleanup_pending', $this->import_id );
 		CacheControl::cache_delete( CacheControl::GROUP_PRIMARY_OBJECTS );
 		CacheControl::invalidate_upcoming_widget_cache();
-		CacheControl::Clear();
+		CacheControl::Clear( CacheControl::PURGE_CONTEXT_IMPORT );
 
 		return $this->persist_phase_state( array( 'live_switch_done' => 1 ) );
 	}

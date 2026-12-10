@@ -10,8 +10,8 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Writes the settings option from plugin code without running the settings form processing.
  *
  * The settings form sanitizer and the settings saved hooks assume a posted form: a checkbox that is not in the submission
- * becomes '0' and a stored '0' becomes '1'. Upgrade steps and state-only writes change one part of the stored array and
- * must leave every other setting as it is, so they persist through this class instead of a plain update_option().
+ * becomes '0'. Upgrade steps and state-only writes change one part of the stored array and must leave every other setting
+ * as it is, so they persist through this class instead of a plain update_option().
  */
 class SettingsPersistence {
 

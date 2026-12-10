@@ -53,6 +53,25 @@ add_filter(
 );
 
 /*
+ * Keep a next-batch request out of shared caches and search indexes. Theme Z requests the next batch with
+ * ?pagefor=event&epage=N on the address of the page, and a cache that ignores the query string would otherwise store that
+ * response as the page's normal content. The page's own response is not changed.
+ */
+add_filter(
+	'wp_headers',
+	function ( $headers ) {
+		if ( null === \ArloTraining\Utilities::get_requested_event_page_number() ) {
+			return $headers;
+		}
+
+		$headers                 = array_merge( (array) $headers, wp_get_nocache_headers() );
+		$headers['X-Robots-Tag'] = 'noindex';
+
+		return $headers;
+	}
+);
+
+/*
  * Trick WP to treat custom post types as pages
  */
 add_action(

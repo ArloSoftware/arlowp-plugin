@@ -14,7 +14,7 @@
  * Plugin Name:       Arlo Training Management Software
  * Plugin URI:        https://www.arlo.co/apps/wordpress-events-plugin
  * Description:       Connect your WordPress to Arlo
- * Version:           5.2.2
+ * Version:           5.3.0
  * Requires at least: 7.0
  * Author:            Arlo Software
  * Author URI:        https://www.arlo.co
@@ -71,6 +71,9 @@ require_once plugin_dir_path( __FILE__ ) . 'includes/class-customcssmigration.ph
 require_once plugin_dir_path( __FILE__ ) . 'includes/class-templateaccess.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/arlo-date-formatter.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/arlo-scheduler.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/class-networkenvironment.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/class-schedulerkickmonitor.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/class-schedulerselfprobe.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/arlo-crypto.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/arlo-environment.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/class-userflash.php';
@@ -78,10 +81,15 @@ require_once plugin_dir_path( __FILE__ ) . 'includes/arlo-notice-handler.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/arlo-message-handler.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/arlo-version-handler.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/arlo-logger.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/class-maintenancebudget.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/class-maintenancedatabase.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/class-pluginmaintenance.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/arlo-system-requirements.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/arlo-theme-manager.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/arlo-timezone-manager.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/arlo-redirect.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/hosts/class-kinstacachepurge.php';
+\ArloTraining\Hosts\KinstaCachePurge::register();
 
 //include shortcodes
 require_once plugin_dir_path( __FILE__ ) . 'includes/shortcodes/class-shortcoderendercontext.php';
@@ -92,6 +100,9 @@ require_once plugin_dir_path( __FILE__ ) . 'includes/shortcodes/arlo-filters.php
 require_once plugin_dir_path( __FILE__ ) . 'includes/shortcodes/arlo-categories.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/shortcodes/arlo-online-activities.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/shortcodes/arlo-templates.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/shortcodes/class-eventrowloader.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/shortcodes/class-eventrowbatchcontext.php';
+require_once plugin_dir_path( __FILE__ ) . 'includes/shortcodes/class-eventrowbatch.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/shortcodes/arlo-events.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/shortcodes/arlo-presenters.php';
 require_once plugin_dir_path( __FILE__ ) . 'includes/shortcodes/arlo-venues.php';
